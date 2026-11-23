@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
 import { diamondApi } from '@/services/diamondApi'
@@ -17,6 +17,23 @@ import {
 } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
 
+// Um perfil conta como "completo" quando as 4 perguntas fundamentais têm resposta.
+function respostasCompletas(
+  respostas?: {
+    quem_e_voce?: string
+    o_que_faz?: string
+    quais_projetos?: string
+    quais_objetivos?: string
+  } | null,
+): boolean {
+  return Boolean(
+    respostas?.quem_e_voce?.trim() &&
+    respostas?.o_que_faz?.trim() &&
+    respostas?.quais_projetos?.trim() &&
+    respostas?.quais_objetivos?.trim(),
+  )
+}
+
 export default function Onboarding() {
   const { user, profile, refreshProfile } = useAuth()
   const navigate = useNavigate()
@@ -29,18 +46,94 @@ export default function Onboarding() {
   const [posicionamento, setPosicionamento] = useState('')
   const [precos, setPrecos] = useState('')
   const [loading, setLoading] = useState(false)
+  // Estado da verificação do perfil existente:
+  // - 'consultando': ainda buscando o perfil no banco
+  // - 'indefinido': falha de rede / erro de consulta — não decide nada
+  // - 'completo': perfil existe e respostas_onboarding completo
+  // - 'incompleto' | 'inexistente': exibe o formulário
+  const [estadoPerfil, setEstadoPerfil] = useState<
+    'consultando' | 'indefinido' | 'completo' | 'incompleto' | 'inexistente'
+  >('consultando')
+  const [perfilId, setPerfilId] = useState<string | null>(null)
+  const [verificando, setVerificando] = useState(false)
+
+  // Consulta direta ao banco (tolerante a falha de rede) — o profile do contexto
+  // pode ainda não ter carregado ou estar desatualizado.
+  const verificarPerfil = React.useCallback(async () => {
+    if (!user) return
+    setVerificando(true)
+    setEstadoPerfil('consultando')
+    try {
+      const { perfil, erro } = await diamondApi.verificarPerfilOnboarding(user.id)
+      if (erro) {
+        setEstadoPerfil('indefinido')
+        return
+      }
+      if (!perfil) {
+        setPerfilId(null)
+        setEstadoPerfil('inexistente')
+        return
+      }
+      setPerfilId(perfil.id)
+      if (respostasCompletas(perfil.respostas_onboarding)) {
+        setEstadoPerfil('completo')
+      } else {
+        // Pré-preenche o formulário com o que já existe no perfil
+        setQuemEVoce(perfil.respostas_onboarding?.quem_e_voce || '')
+        setOQueFaz(perfil.respostas_onboarding?.o_que_faz || '')
+        setQuaisProjetos(perfil.respostas_onboarding?.quais_projetos || '')
+        setQuaisObjetivos(perfil.respostas_onboarding?.quais_objetivos || '')
+        setPosicionamento((perfil.posicionamento as string) || '')
+        setPrecos((perfil.precos as string) || '')
+        setEstadoPerfil('incompleto')
+      }
+    } catch {
+      setEstadoPerfil('indefinido')
+    } finally {
+      setVerificando(false)
+    }
+  }, [user])
 
   useEffect(() => {
-    // Se o usuário já tiver respondido tudo, redireciona para o dashboard
-    if (profile?.respostas_onboarding?.quem_e_voce) {
-      setQuemEVoce(profile.respostas_onboarding.quem_e_voce || '')
-      setOQueFaz(profile.respostas_onboarding.o_que_faz || '')
-      setQuaisProjetos(profile.respostas_onboarding.quais_projetos || '')
-      setQuaisObjetivos(profile.respostas_onboarding.quais_objetivos || '')
-      setPosicionamento(profile.posicionamento || '')
-      setPrecos(profile.precos || '')
+    verificarPerfil()
+  }, [verificarPerfil])
+
+  // Perfil completo: o onboarding nem deve aparecer — leva direto ao dashboard.
+  // A tela com o botão "Continuar" (abaixo) cobre o instante antes do redirect
+  // e o caso raro de o onboarding abrir mesmo com o perfil completo.
+  // Atualiza o profile do contexto antes de navegar para o Dashboard não
+  // redirecionar de volta ao /onboarding (evita ping-pong de rotas).
+  useEffect(() => {
+    if (estadoPerfil !== 'completo') return
+    let ativo = true
+    const t = setTimeout(async () => {
+      try {
+        await refreshProfile()
+      } catch {
+        /* melhor-esforço */
+      }
+      if (ativo) navigate('/', { replace: true })
+    }, 600)
+    return () => {
+      ativo = false
+      clearTimeout(t)
     }
-  }, [profile])
+  }, [estadoPerfil, navigate, refreshProfile])
+
+  // Sincroniza o formulário quando o profile do contexto chega depois (pré-preencher)
+  const preenchidoRef = useRef(false)
+  useEffect(() => {
+    if (estadoPerfil !== 'incompleto' || preenchidoRef.current) return
+    if (profile?.respostas_onboarding) {
+      preenchidoRef.current = true
+      setQuemEVoce((v) => v || profile.respostas_onboarding?.quem_e_voce || '')
+      setOQueFaz((v) => v || profile.respostas_onboarding?.o_que_faz || '')
+      setQuaisProjetos((v) => v || profile.respostas_onboarding?.quais_projetos || '')
+      setQuaisObjetivos((v) => v || profile.respostas_onboarding?.quais_objetivos || '')
+      setPosicionamento((v) => v || (profile.posicionamento as string) || '')
+      setPrecos((v) => v || (profile.precos as string) || '')
+    }
+  }, [profile, estadoPerfil])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -60,14 +153,18 @@ export default function Onboarding() {
 
     setLoading(true)
     try {
-      await diamondApi.saveOnboarding(user.id, {
-        quem_e_voce: quemEVoce,
-        o_que_faz: oQueFaz,
-        quais_projetos: quaisProjetos,
-        quais_objetivos: quaisObjetivos,
-        posicionamento,
-        precos,
-      })
+      await diamondApi.saveOnboarding(
+        user.id,
+        {
+          quem_e_voce: quemEVoce,
+          o_que_faz: oQueFaz,
+          quais_projetos: quaisProjetos,
+          quais_objetivos: quaisObjetivos,
+          posicionamento,
+          precos,
+        },
+        perfilId ?? undefined,
+      )
 
       await refreshProfile()
 
@@ -86,6 +183,90 @@ export default function Onboarding() {
     } finally {
       setLoading(false)
     }
+  }
+
+  // Enquanto o estado do perfil não está decidido, mostra apenas um placeholder
+  if (estadoPerfil === 'consultando') {
+    return (
+      <div className="min-h-screen py-10 px-4 flex items-center justify-center bg-[#F4F2EE] text-xs text-[#5B6470]">
+        Carregando seu perfil...
+      </div>
+    )
+  }
+
+  // Falha de rede / erro de consulta: NÃO redireciona nem decide sozinho.
+  // Oferece tentar de novo e um "Continuar" para não travar o usuário.
+  if (estadoPerfil === 'indefinido') {
+    return (
+      <div className="min-h-screen py-10 px-4 flex items-center justify-center bg-[#F4F2EE]">
+        <div className="w-full max-w-md text-center space-y-4">
+          <div className="w-14 h-14 rounded-2xl bg-[#0F766E] mx-auto flex items-center justify-center text-white shadow-lg">
+            <Brain className="w-8 h-8" />
+          </div>
+          <h1 className="text-lg font-semibold text-[#1A1D21]">
+            Não foi possível verificar seu perfil
+          </h1>
+          <p className="text-sm text-[#5B6470]">
+            Houve um problema de conexão ao consultar o seu cadastro. Tente novamente ou continue
+            direto para o app.
+          </p>
+          <div className="flex items-center justify-center gap-3 pt-2">
+            <Button
+              variant="outline"
+              onClick={verificarPerfil}
+              disabled={verificando}
+              className="text-xs border-[#E5E1D8]"
+            >
+              {verificando ? 'Verificando...' : 'Tentar novamente'}
+            </Button>
+            <Button
+              onClick={() => navigate('/')}
+              className="bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs px-5 shadow-sm font-medium"
+            >
+              Continuar para o app
+              <ArrowRight className="w-4 h-4 ml-1.5" />
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Perfil já completo: oferece ir direto ao app (o formulário permanece acessível
+  // abaixo, já pré-preenchido, caso o usuário queira revisar/atualizar).
+  if (estadoPerfil === 'completo') {
+    return (
+      <div className="min-h-screen py-10 px-4 flex items-center justify-center bg-[#F4F2EE]">
+        <div className="w-full max-w-md text-center space-y-4 animate-fade-in-up">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-600 mx-auto flex items-center justify-center text-white shadow-lg">
+            <CheckCircle2 className="w-8 h-8" />
+          </div>
+          <h1 className="text-xl font-bold tracking-tight text-[#1A1D21]">
+            Segundo Cérebro já ativado
+          </h1>
+          <p className="text-sm text-[#5B6470]">
+            Detectamos que seu perfil já está completo. Você pode continuar direto para o app ou
+            revisar suas respostas abaixo.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <Button
+              onClick={() => navigate('/')}
+              className="bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs px-5 shadow-sm font-medium w-full sm:w-auto"
+            >
+              Continuar
+              <ArrowRight className="w-4 h-4 ml-1.5" />
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setEstadoPerfil('incompleto')}
+              className="text-xs border-[#E5E1D8] w-full sm:w-auto"
+            >
+              Revisar respostas
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (

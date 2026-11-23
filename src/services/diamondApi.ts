@@ -50,6 +50,24 @@ export const diamondApi = {
     }
   },
 
+  // Verifica o perfil tolerando falha de rede: distingue "não existe" (404)
+  // de "não consegui consultar" (erro/outro status) para o onboarding não
+  // redirecionar (nem salvar por create) sem certeza do estado real.
+  async verificarPerfilOnboarding(
+    userId: string,
+  ): Promise<{ perfil: Profile | null; erro: boolean }> {
+    try {
+      const perfil = await pb.collection('profiles').getFirstListItem<Profile>(`user = "${userId}"`)
+      return { perfil, erro: false }
+    } catch (err) {
+      const status = (err as { status?: number })?.status
+      // 404 = comprovadamente sem perfil; qualquer outra falha (rede, regra,
+      // cancelamento) é tratada como erro para não tomar decisão errada.
+      if (status === 404) return { perfil: null, erro: false }
+      return { perfil: null, erro: true }
+    }
+  },
+
   async saveOnboarding(
     userId: string,
     data: {
@@ -60,8 +78,8 @@ export const diamondApi = {
       posicionamento?: string
       precos?: string
     },
+    profileId?: string,
   ): Promise<Profile> {
-    const existing = await this.getProfile(userId)
     const payload = {
       user: userId,
       respostas_onboarding: {
@@ -74,10 +92,26 @@ export const diamondApi = {
       precos: data.precos || '',
       objetivos: data.quais_objetivos || '',
     }
+    // 1. Se o chamador já sabe o id do perfil, grava via UPDATE (PATCH) direto.
+    if (profileId) {
+      return await pb.collection('profiles').update<Profile>(profileId, payload)
+    }
+    // 2. Sem id conhecido, consulta antes de decidir create vs update.
+    const existing = await this.getProfile(userId)
     if (existing) {
       return await pb.collection('profiles').update<Profile>(existing.id, payload)
     }
-    return await pb.collection('profiles').create<Profile>(payload)
+    // 3. Create apenas quando não existe perfil; se falhar por perfil já
+    // existir (único por usuário), tenta atualizar o registro encontrado.
+    try {
+      return await pb.collection('profiles').create<Profile>(payload)
+    } catch (err) {
+      const retry = await this.getProfile(userId)
+      if (retry) {
+        return await pb.collection('profiles').update<Profile>(retry.id, payload)
+      }
+      throw err
+    }
   },
 
   // Projetos
