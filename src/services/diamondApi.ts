@@ -85,20 +85,40 @@ export const diamondApi = {
     //    autenticada, eliminando o 400 de registro duplicado do create
     //    (a causa raiz vista nos logs de produção).
     try {
-      const resp = await pb.send('/backend/v1/onboarding/salvar', {
-        method: 'POST',
-        headers: {
-          ...(pb.authStore.token ? { Authorization: pb.authStore.token } : {}),
+      // Fetch direto com Authorization montado na mão — MESMO padrão dos demais
+      // endpoints que funcionam (transcrever-reuniao, organizar-reuniao,
+      // resumo-dia/gerar). pb.send descartava/substituía o header customizado e
+      // o hook recebia a requisição SEM token (401), caindo no fallback create.
+      const res = await fetch(
+        `${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/onboarding/salvar`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: pb.authStore.token,
+          },
+          body: JSON.stringify({
+            quem_e_voce: data.quem_e_voce,
+            o_que_faz: data.o_que_faz,
+            quais_projetos: data.quais_projetos,
+            quais_objetivos: data.quais_objetivos,
+            posicionamento: data.posicionamento || '',
+            precos: data.precos || '',
+          }),
         },
-        body: {
-          quem_e_voce: data.quem_e_voce,
-          o_que_faz: data.o_que_faz,
-          quais_projetos: data.quais_projetos,
-          quais_objetivos: data.quais_objetivos,
-          posicionamento: data.posicionamento || '',
-          precos: data.precos || '',
-        },
-      })
+      )
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}))
+        const status = res.status
+        // Loga status/erro do endpoint para diagnóstico antes de recorrer ao
+        // fallback direto ao banco (401 sem token / 400 validação / rede, etc.).
+        console.error('[saveOnboarding] falha no endpoint /backend/v1/onboarding/salvar', {
+          status,
+          erro: errJson,
+        })
+        throw new Error(errJson.error || `Erro ${status} no endpoint de onboarding`)
+      }
+      const resp = await res.json()
       const perfilServidor = (resp as { perfil?: Profile })?.perfil
       if (perfilServidor) {
         // Normaliza o retorno do servidor (JSON do hook) para um Profile
@@ -108,13 +128,10 @@ export const diamondApi = {
       }
       console.warn('[saveOnboarding] endpoint respondeu sem perfil esperado:', JSON.stringify(resp))
     } catch (err) {
-      // Loga status/erro do endpoint para diagnóstico antes de recorrer ao
-      // fallback direto ao banco (401 sem token / 400 validação / rede, etc.).
-      const status = (err as { status?: number; originalError?: { status?: number } })?.status
-      console.error('[saveOnboarding] falha no endpoint /backend/v1/onboarding/salvar', {
-        status,
-        erro: err,
-      })
+      // Se o próprio fetch lançou (rede / !res.ok), já logamos acima quando
+      // aplicável; registra de novo apenas o contexto do fallback.
+      const status = (err as { status?: number })?.status
+      console.warn('[saveOnboarding] caindo para o fallback direto ao banco', { status, erro: err })
       // rede / endpoint indisponível — cai para o caminho direto abaixo
     }
 
