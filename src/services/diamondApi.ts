@@ -80,6 +80,29 @@ export const diamondApi = {
     },
     profileId?: string,
   ): Promise<Profile> {
+    // 1. Caminho preferencial: hook de servidor /backend/v1/onboarding/salvar —
+    //    consulta (existe?) e gravação (create|update) na MESMA chamada
+    //    autenticada, eliminando o 400 de registro duplicado do create
+    //    (a causa raiz vista nos logs de produção).
+    try {
+      const resp = await pb.send('/backend/v1/onboarding/salvar', {
+        method: 'POST',
+        body: {
+          quem_e_voce: data.quem_e_voce,
+          o_que_faz: data.o_que_faz,
+          quais_projetos: data.quais_projetos,
+          quais_objetivos: data.quais_objetivos,
+          posicionamento: data.posicionamento || '',
+          precos: data.precos || '',
+        },
+      })
+      const perfilServidor = (resp as { perfil?: Profile })?.perfil
+      if (perfilServidor) return perfilServidor
+    } catch {
+      // rede / endpoint indisponível — cai para o caminho direto abaixo
+    }
+
+    // 2. Fallback direto ao banco — decide update vs create por perfilId.
     const payload = {
       user: userId,
       respostas_onboarding: {
@@ -92,16 +115,16 @@ export const diamondApi = {
       precos: data.precos || '',
       objetivos: data.quais_objetivos || '',
     }
-    // 1. Se o chamador já sabe o id do perfil, grava via UPDATE (PATCH) direto.
+    // 2a. Se o chamador já sabe o id do perfil, grava via UPDATE (PATCH) direto.
     if (profileId) {
       return await pb.collection('profiles').update<Profile>(profileId, payload)
     }
-    // 2. Sem id conhecido, consulta antes de decidir create vs update.
+    // 2b. Sem id conhecido, consulta antes de decidir create vs update.
     const existing = await this.getProfile(userId)
     if (existing) {
       return await pb.collection('profiles').update<Profile>(existing.id, payload)
     }
-    // 3. Create apenas quando não existe perfil; se falhar por perfil já
+    // 2c. Create apenas quando não existe perfil; se falhar por perfil já
     // existir (único por usuário), tenta atualizar o registro encontrado.
     try {
       return await pb.collection('profiles').create<Profile>(payload)
