@@ -87,6 +87,9 @@ export const diamondApi = {
     try {
       const resp = await pb.send('/backend/v1/onboarding/salvar', {
         method: 'POST',
+        headers: {
+          ...(pb.authStore.token ? { Authorization: pb.authStore.token } : {}),
+        },
         body: {
           quem_e_voce: data.quem_e_voce,
           o_que_faz: data.o_que_faz,
@@ -97,8 +100,21 @@ export const diamondApi = {
         },
       })
       const perfilServidor = (resp as { perfil?: Profile })?.perfil
-      if (perfilServidor) return perfilServidor
-    } catch {
+      if (perfilServidor) {
+        // Normaliza o retorno do servidor (JSON do hook) para um Profile
+        // completo — o hook devolve respostas_onboarding como objeto JSON.
+        const base = await this.getProfile(userId).catch(() => null)
+        return base ? { ...base, ...perfilServidor } : perfilServidor
+      }
+      console.warn('[saveOnboarding] endpoint respondeu sem perfil esperado:', JSON.stringify(resp))
+    } catch (err) {
+      // Loga status/erro do endpoint para diagnóstico antes de recorrer ao
+      // fallback direto ao banco (401 sem token / 400 validação / rede, etc.).
+      const status = (err as { status?: number; originalError?: { status?: number } })?.status
+      console.error('[saveOnboarding] falha no endpoint /backend/v1/onboarding/salvar', {
+        status,
+        erro: err,
+      })
       // rede / endpoint indisponível — cai para o caminho direto abaixo
     }
 
