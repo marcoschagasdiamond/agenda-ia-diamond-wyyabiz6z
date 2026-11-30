@@ -2,7 +2,7 @@ import React, { useState, useEffect, Component, ErrorInfo, ReactNode } from 'rea
 import { useAuth } from '@/hooks/use-auth'
 import { useNavegacao } from '@/contexts/NavegacaoContext'
 import { diamondApi } from '@/services/diamondApi'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, Link } from 'react-router-dom'
 import {
   Settings,
   AlertTriangle,
@@ -490,6 +490,36 @@ export default function Config() {
           {/* 3. ABA: MEMÓRIA ESTRATÉGICA & CONECTORES */}
           {/* ============================================================== */}
           <TabsContent value="preferencias" className="space-y-6 m-0">
+            {/* Atalho para o Segundo Cérebro (página /onboarding — opcional) */}
+            <Card className="border-[#E5E1D8] bg-white shadow-xs">
+              <CardContent className="p-4 flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-lg bg-[#0F766E]/10 text-[#0F766E] flex items-center justify-center shrink-0">
+                    <Brain className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <span className="text-xs font-bold text-[#1A1D21] block">
+                      Segundo Cérebro (Ativação)
+                    </span>
+                    <span className="text-[11px] text-[#5B6470]">
+                      Responda ou revise as 4 perguntas fundamentais que alimentam o Agente IA —
+                      salvas permanentemente no seu perfil.
+                    </span>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  className="bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs gap-1.5"
+                  asChild
+                >
+                  <Link to="/onboarding">
+                    Abrir Segundo Cérebro
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+
             {/* Atalho para o painel Estado da Memória (página /memoria) */}
             <Card className="border-[#E5E1D8] bg-white shadow-xs">
               <CardContent className="p-4 flex items-center justify-between gap-3 flex-wrap">

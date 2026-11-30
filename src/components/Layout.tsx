@@ -168,14 +168,9 @@ export default function Layout({ children }: LayoutProps) {
       : navItemsPermitidos
 
   const isAuthRoute =
-    [
-      '/login',
-      '/signup',
-      '/verify-email',
-      '/forgot-password',
-      '/reset-password',
-      '/onboarding',
-    ].includes(location.pathname) ||
+    ['/login', '/signup', '/verify-email', '/forgot-password', '/reset-password'].includes(
+      location.pathname,
+    ) ||
     location.pathname.startsWith('/convite/') ||
     location.pathname.startsWith('/f/')
 

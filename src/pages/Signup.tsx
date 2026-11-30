@@ -50,10 +50,11 @@ export default function Signup() {
 
     toast({
       title: 'Conta criada com sucesso!',
-      description: 'Vamos configurar seu Segundo Cérebro.',
+      description:
+        'Agora você já pode usar o app. Ative o Segundo Cérebro quando quiser, em Configurações.',
     })
-    // Redireciona para o onboarding fixo obrigatório
-    navigate('/onboarding')
+    // Vai direto ao dashboard: o Segundo Cérebro é opcional e fica em Configurações
+    navigate('/')
   }
 
   return (

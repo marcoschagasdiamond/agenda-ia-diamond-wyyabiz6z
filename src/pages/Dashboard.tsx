@@ -35,17 +35,14 @@ export default function Dashboard() {
   const [tesesSementes, setTesesSementes] = useState<TeseSemente[]>([])
   const [loading, setLoading] = useState(true)
 
-  // Redirecionamento condicional de onboarding
+  // Sem redirecionamento para /onboarding: o dashboard abre sempre após o login.
+  // O "Segundo Cérebro" é opcional e acessível em Configurações.
   useEffect(() => {
     if (!user) {
       navigate('/login')
       return
     }
-    if (!isClientPortal && (!profile || !profile.respostas_onboarding?.quem_e_voce)) {
-      navigate('/onboarding')
-      return
-    }
-  }, [user, profile, isClientPortal, navigate])
+  }, [user, navigate])
 
   useEffect(() => {
     const loadData = async () => {

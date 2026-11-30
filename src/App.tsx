@@ -173,7 +173,7 @@ export default function App() {
               <Route path="/convite/:token" element={<AceitarConvite />} />
               <Route path="/f/:slug" element={<FormularioPublico />} />
 
-              {/* Onboarding Obrigatório Fixo */}
+              {/* Onboarding (Segundo Cérebro) — página opcional, acessível em Configurações */}
               <Route
                 path="/onboarding"
                 element={
