@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import { diamondApi } from '@/services/diamondApi'
+import { sessaoAusente, tentarReautenticar } from '@/lib/sessaoRecuperacao'
 import type {
   CategoriaFluxo,
   FluxoKanban,
@@ -160,21 +161,32 @@ export const NavegacaoProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [chatAlvo, setChatAlvo] = useState<AlvoConversa | null>(null)
 
   const recarregarFluxo = async () => {
+    if (sessaoAusente()) {
+      const ok = await tentarReautenticar()
+      if (!ok) return
+    }
     try {
+      // undefined = consulta falhou (mantém o que já está na tela);
+      // [] = consulta OK e o banco realmente está vazio.
       const [c, cats, flxs, cols] = await Promise.all([
-        diamondApi.listCards().catch(() => []),
-        diamondApi.listCategoriasFluxo().catch(() => []),
-        diamondApi.listFluxosKanban().catch(() => []),
-        diamondApi.listColunasFluxo().catch(() => []),
+        diamondApi
+          .listCards()
+          .then((r) => r)
+          .catch(() => undefined),
+        diamondApi.listCategoriasFluxo().catch(() => undefined),
+        diamondApi.listFluxosKanban().catch(() => undefined),
+        diamondApi.listColunasFluxo().catch(() => undefined),
       ])
-      setCards(c)
-      setCategorias(cats)
-      setFluxos(flxs)
-      setColunas(cols)
+      // Só substitui o estado quando a consulta NÃO falhou: um recarregamento
+      // com rede/sessão instável nunca apaga os dados já renderizados.
+      if (c !== undefined) setCards(c)
+      if (cats !== undefined) setCategorias(cats)
+      if (flxs !== undefined) setFluxos(flxs)
+      if (cols !== undefined) setColunas(cols)
 
       setCategoriasExpandidas((prev) => {
         const nextState = { ...prev }
-        for (const cat of cats) {
+        for (const cat of cats ?? []) {
           if (nextState[cat.id] === undefined) {
             nextState[cat.id] = true
           }
@@ -187,35 +199,43 @@ export const NavegacaoProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }
 
   const recarregarDadosGlobais = async () => {
+    if (sessaoAusente()) {
+      const ok = await tentarReautenticar()
+      if (!ok) return
+    }
     try {
+      // undefined = consulta falhou (mantém o que já está na tela);
+      // [] = consulta OK e o banco realmente está vazio.
       const [p, ct, past, arq, cli, lis, dem, folha, marcos, evs, membs, convs] = await Promise.all(
         [
-          diamondApi.listProjetos().catch(() => []),
-          diamondApi.listContatos().catch(() => []),
-          diamondApi.listPastas().catch(() => []),
-          diamondApi.listArquivos().catch(() => []),
-          diamondApi.listClientes().catch(() => []),
-          diamondApi.listListas().catch(() => []),
-          diamondApi.listDemandas().catch(() => []),
-          diamondApi.listFolhaDia().catch(() => []),
-          diamondApi.listMarcosTimeline().catch(() => []),
-          diamondApi.listEventosCalendario().catch(() => []),
-          diamondApi.listMembrosEquipe().catch(() => []),
-          diamondApi.listConvitesEquipe().catch(() => []),
+          diamondApi.listProjetos().catch(() => undefined),
+          diamondApi.listContatos().catch(() => undefined),
+          diamondApi.listPastas().catch(() => undefined),
+          diamondApi.listArquivos().catch(() => undefined),
+          diamondApi.listClientes().catch(() => undefined),
+          diamondApi.listListas().catch(() => undefined),
+          diamondApi.listDemandas().catch(() => undefined),
+          diamondApi.listFolhaDia().catch(() => undefined),
+          diamondApi.listMarcosTimeline().catch(() => undefined),
+          diamondApi.listEventosCalendario().catch(() => undefined),
+          diamondApi.listMembrosEquipe().catch(() => undefined),
+          diamondApi.listConvitesEquipe().catch(() => undefined),
         ],
       )
-      setProjetos(p)
-      setContatos(ct)
-      setPastas(past)
-      setArquivos(arq)
-      setClientes(cli)
-      setListas(lis)
-      setDemandas(dem)
-      setFolhaItems(folha)
-      setMarcosTimeline(marcos)
-      setEventosCalendario(evs)
-      setMembrosEquipe(membs)
-      setConvitesEquipe(convs)
+      // Só substitui o estado quando a consulta NÃO falhou: um recarregamento
+      // com rede/sessão instável nunca apaga os dados já renderizados.
+      if (p !== undefined) setProjetos(p)
+      if (ct !== undefined) setContatos(ct)
+      if (past !== undefined) setPastas(past)
+      if (arq !== undefined) setArquivos(arq)
+      if (cli !== undefined) setClientes(cli)
+      if (lis !== undefined) setListas(lis)
+      if (dem !== undefined) setDemandas(dem)
+      if (folha !== undefined) setFolhaItems(folha)
+      if (marcos !== undefined) setMarcosTimeline(marcos)
+      if (evs !== undefined) setEventosCalendario(evs)
+      if (membs !== undefined) setMembrosEquipe(membs)
+      if (convs !== undefined) setConvitesEquipe(convs)
     } catch (err) {
       console.error('Erro ao carregar dados globais da navegação:', err)
     }

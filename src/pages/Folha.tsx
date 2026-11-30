@@ -105,6 +105,14 @@ import { ModalDesbloqueioPlano } from '@/components/comercial/ModalDesbloqueioPl
 import { PainelResumoDia } from '@/components/folha/PainelResumoDia'
 import PainelCacadorSementes from '@/components/folha/PainelCacadorSementes'
 import { useAuth } from '@/hooks/use-auth'
+import {
+  mensagemDeErro,
+  sessaoAusente,
+  tentarReautenticar,
+  ehErroDeSessao,
+} from '@/lib/sessaoRecuperacao'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { RefreshCw } from 'lucide-react'
 
 export interface ItemRascunhoAssunto {
   idTemp: string
@@ -220,6 +228,9 @@ export default function Folha() {
   const [negocios, setNegocios] = useState<Negocio[]>([])
   const [fluxos, setFluxos] = useState<FluxoKanban[]>([])
   const [categorias, setCategorias] = useState<CategoriaFluxo[]>([])
+  // Erro de carregamento dos fluxos (rede/sessão) — null = sem erro
+  const [erroCarregamentoFluxos, setErroCarregamentoFluxos] = useState<string | null>(null)
+  const [recarregandoFluxos, setRecarregandoFluxos] = useState(false)
   const [marcosTimeline, setMarcosTimeline] = useState<MarcoTimeline[]>([])
 
   // Estado para saber qual assunto acionou o modal de criação rápida (por idTemp para manter estabilidade)
@@ -746,28 +757,61 @@ export default function Folha() {
   const carregarDados = async () => {
     try {
       const [f, p, c, n, flxs, cats, marcos, dem, teses] = await Promise.all([
-        diamondApi.listFolhaDia(),
-        diamondApi.listProjetos(),
-        diamondApi.listContatos(),
-        diamondApi.listNegocios(),
-        diamondApi.listFluxosKanban(),
-        diamondApi.listCategoriasFluxo(),
-        diamondApi.listMarcosTimeline(),
-        diamondApi.listDemandas().catch(() => []),
-        diamondApi.listTesesSementes().catch(() => []),
+        diamondApi.listFolhaDia().catch(() => undefined),
+        diamondApi.listProjetos().catch(() => undefined),
+        diamondApi.listContatos().catch(() => undefined),
+        diamondApi.listNegocios().catch(() => undefined),
+        diamondApi.listFluxosKanban().catch(() => undefined),
+        diamondApi.listCategoriasFluxo().catch(() => undefined),
+        diamondApi.listMarcosTimeline().catch(() => undefined),
+        diamondApi.listDemandas().catch(() => undefined),
+        diamondApi.listTesesSementes().catch(() => undefined),
       ])
-      setFolhaItems(f)
-      setDemandasCadastradas(dem)
-      setProjetos(p)
-      setContatos(c)
-      setNegocios(n)
-      setFluxos(flxs)
-      setCategorias(cats)
-      setMarcosTimeline(marcos)
-      setTesesSementes(teses)
+      if (f !== undefined) setFolhaItems(f)
+      if (dem !== undefined) setDemandasCadastradas(dem)
+      if (p !== undefined) setProjetos(p)
+      if (c !== undefined) setContatos(c)
+      if (n !== undefined) setNegocios(n)
+      if (marcos !== undefined) setMarcosTimeline(marcos)
+      if (teses !== undefined) setTesesSementes(teses)
+      // Fluxos: distingue "carregou vazio de verdade" de "falhou e mantém o que já havia"
+      if (flxs !== undefined) {
+        setFluxos(flxs)
+        setErroCarregamentoFluxos(null)
+      } else if (fluxos.length === 0) {
+        setErroCarregamentoFluxos(
+          'Não foi possível carregar os fluxos. Verifique sua conexão ou faça login novamente.',
+        )
+      }
+      if (cats !== undefined) setCategorias(cats)
       recarregarDadosGlobais().catch(() => {})
     } catch (err) {
       console.error('Erro ao carregar folha:', err)
+      setErroCarregamentoFluxos(mensagemDeErro(err))
+    }
+  }
+
+  // Recarrega os fluxos do zero: com sessão válida, o banco manda (ex.: os 7 fluxos);
+  // se falhar, mantém o que já está na tela e mostra o aviso — nunca esvazia.
+  const recarregarFluxosComErro = async () => {
+    setErroCarregamentoFluxos(null)
+    setRecarregandoFluxos(true)
+    try {
+      if (sessaoAusente()) {
+        const ok = await tentarReautenticar()
+        if (!ok) {
+          setErroCarregamentoFluxos(
+            'Sua sessão expirou. Faça login novamente para carregar os fluxos.',
+          )
+          return
+        }
+      }
+      const flxs = await diamondApi.listFluxosKanban()
+      setFluxos(flxs)
+    } catch (err) {
+      setErroCarregamentoFluxos(mensagemDeErro(err))
+    } finally {
+      setRecarregandoFluxos(false)
     }
   }
 
@@ -1283,7 +1327,9 @@ export default function Folha() {
     } catch (err) {
       toast({
         title: 'Erro ao lançar assunto',
-        description: (err as Error)?.message || 'Tente novamente.',
+        description: `${mensagemDeErro(err)}${
+          ehErroDeSessao(err) ? ' Sua sessão expirou — faça login novamente.' : ''
+        }`,
         variant: 'destructive',
       })
     } finally {
@@ -1350,7 +1396,9 @@ export default function Folha() {
     } catch (err) {
       toast({
         title: 'Erro ao lançar assunto',
-        description: (err as Error)?.message || 'Tente novamente.',
+        description: `${mensagemDeErro(err)}${
+          ehErroDeSessao(err) ? ' Sua sessão expirou — faça login novamente.' : ''
+        }`,
         variant: 'destructive',
       })
     } finally {
@@ -1418,7 +1466,9 @@ export default function Folha() {
     } catch (err) {
       toast({
         title: 'Erro ao lançar assuntos',
-        description: (err as Error)?.message || 'Tente novamente.',
+        description: `${mensagemDeErro(err)}${
+          ehErroDeSessao(err) ? ' Sua sessão expirou — faça login novamente.' : ''
+        }`,
         variant: 'destructive',
       })
     } finally {
@@ -2188,6 +2238,37 @@ export default function Folha() {
           </Button>
         )}
       </form>
+
+      {/* Aviso de erro no carregamento dos fluxos (rede/sessão) — nunca deixa a tela vazia */}
+      {erroCarregamentoFluxos && (
+        <Alert variant="destructive" className="border-[#E5E1D8] bg-white">
+          <AlertCircle className="h-4 w-4" />
+          <AlertTitle className="text-sm font-semibold">Falha ao carregar os fluxos</AlertTitle>
+          <AlertDescription className="text-xs">
+            {erroCarregamentoFluxos} Os dados já exibidos foram preservados.
+            <div className="mt-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={recarregandoFluxos}
+                onClick={() => {
+                  setRecarregandoFluxos(true)
+                  recarregarFluxosComErro().finally(() => setRecarregandoFluxos(false))
+                }}
+                className="h-7 text-xs gap-1.5"
+              >
+                {recarregandoFluxos ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                Tentar novamente
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/* Banner de Consumo e Limite do Plano */}
       {limites && (
