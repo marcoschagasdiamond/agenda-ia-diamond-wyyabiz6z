@@ -56,6 +56,10 @@ import {
   Calendar,
   FolderLock,
   Video,
+  Paperclip,
+  Download,
+  ExternalLink,
+  X,
 } from 'lucide-react'
 import type { EventoCalendarioCategoria } from '@/types'
 import {
@@ -126,6 +130,8 @@ export interface ItemRascunhoAssunto {
   timeline: string
   contatoId: string
   negocioId: string
+  /** Arquivos anexados no lançamento (não persistidos no rascunho local). */
+  arquivos: File[]
 }
 
 const STORAGE_KEY_RASCUNHO = 'agenda_ia_diamond_folha_rascunho_assuntos'
@@ -134,6 +140,27 @@ const getAgoraLocalISO = () => {
   const agora = new Date()
   const tzOffset = agora.getTimezoneOffset() * 60000
   return new Date(agora.getTime() - tzOffset).toISOString().slice(0, 16)
+}
+
+const formatarTamanhoArquivo = (bytes: number): string => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+// Monta FormData com os campos do assunto + arquivos no campo 'arquivos_assunto'
+// (PocketBase recebe files em multipart/form-data)
+const montarFormDataAssunto = (campos: Record<string, any>, arquivos: File[]): FormData => {
+  const fd = new FormData()
+  for (const [chave, valor] of Object.entries(campos)) {
+    if (valor === undefined || valor === null) continue
+    fd.append(chave, String(valor))
+  }
+  for (const arquivo of arquivos) {
+    fd.append('arquivos_assunto', arquivo, arquivo.name)
+  }
+  return fd
 }
 
 const criarItemAssuntoVazio = (): ItemRascunhoAssunto => ({
@@ -147,6 +174,7 @@ const criarItemAssuntoVazio = (): ItemRascunhoAssunto => ({
   timeline: '',
   contatoId: 'none',
   negocioId: 'none',
+  arquivos: [],
 })
 
 const normalizarFluxoRascunho = (valor: any): string => {
@@ -183,6 +211,8 @@ const carregarRascunhoSalvo = (): ItemRascunhoAssunto[] => {
         timeline: typeof item?.timeline === 'string' ? item.timeline : '',
         contatoId: typeof item?.contatoId === 'string' ? item.contatoId : 'none',
         negocioId: typeof item?.negocioId === 'string' ? item.negocioId : 'none',
+        // Arquivos locais não sobrevivem ao localStorage — recomeçam vazios
+        arquivos: [],
       }))
     }
   } catch (err) {
@@ -904,21 +934,7 @@ export default function Folha() {
 
   // Gerenciamento dos múltiplos assuntos da folha
   const handleAdicionarAssunto = () => {
-    setAssuntos((prev) => [
-      ...prev,
-      {
-        idTemp: `temp_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        registro: '',
-        dataHora: getAgoraLocalISO(),
-        tipoOrigem: 'manual',
-        origemRef: '',
-        fluxo: 'none',
-        projetoId: 'none',
-        timeline: '',
-        contatoId: 'none',
-        negocioId: 'none',
-      },
-    ])
+    setAssuntos((prev) => [...prev, criarItemAssuntoVazio()])
   }
 
   const handleRemoverAssuntoPorId = (idTemp: string) => {
@@ -1367,7 +1383,7 @@ export default function Folha() {
         ? item.dataHora.split('T')[0]
         : new Date().toISOString().split('T')[0]
 
-      await diamondApi.createFolhaDia({
+      const camposAssunto = {
         data: dataPart,
         data_hora: item.dataHora || undefined,
         ordem: proximaOrdem,
@@ -1380,7 +1396,12 @@ export default function Folha() {
         timeline: item.timeline.trim() || undefined,
         contato: item.contatoId !== 'none' ? item.contatoId : undefined,
         negocio: item.negocioId !== 'none' ? item.negocioId : undefined,
-      })
+      }
+      await diamondApi.createFolhaDia(
+        item.arquivos.length > 0
+          ? montarFormDataAssunto(camposAssunto, item.arquivos)
+          : (camposAssunto as unknown as Record<string, never>),
+      )
 
       // Remove este assunto lançado do rascunho mantendo os demais
       setAssuntos((prev) => {
@@ -1439,7 +1460,7 @@ export default function Folha() {
           ? item.dataHora.split('T')[0]
           : new Date().toISOString().split('T')[0]
 
-        await diamondApi.createFolhaDia({
+        const camposAssunto = {
           data: dataPart,
           data_hora: item.dataHora || undefined,
           ordem: proximaOrdem++,
@@ -1452,7 +1473,12 @@ export default function Folha() {
           timeline: item.timeline.trim() || undefined,
           contato: item.contatoId !== 'none' ? item.contatoId : undefined,
           negocio: item.negocioId !== 'none' ? item.negocioId : undefined,
-        })
+        }
+        await diamondApi.createFolhaDia(
+          (item.arquivos?.length ?? 0) > 0
+            ? montarFormDataAssunto(camposAssunto, item.arquivos)
+            : (camposAssunto as unknown as Record<string, never>),
+        )
       }
 
       // Reinicia formulário com 1 assunto limpo (o useEffect sincronizará com o localStorage)
@@ -2495,6 +2521,71 @@ export default function Folha() {
                         />
                       </div>
 
+                      {/* Anexos do Assunto (PDF, imagem, TXT etc.) */}
+                      <div>
+                        <label
+                          htmlFor={`anexo-arquivo-${item.idTemp}`}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0F766E] hover:underline cursor-pointer"
+                        >
+                          <Paperclip className="w-3.5 h-3.5" />
+                          {item.arquivos.length > 0
+                            ? `Anexar mais arquivo${
+                                item.arquivos.length === 1 ? '' : 's'
+                              } (${item.arquivos.length} na fila)`
+                            : 'Anexar arquivo (PDF, imagem, TXT…)'}
+                        </label>
+                        <input
+                          id={`anexo-arquivo-${item.idTemp}`}
+                          type="file"
+                          multiple
+                          accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.txt,.csv,.json,.doc,.docx,.xls,.xlsx"
+                          className="sr-only"
+                          onChange={(e) => {
+                            const novos = Array.from(e.target.files ?? [])
+                            if (novos.length > 0) {
+                              handleAtualizarAssuntoPorId(item.idTemp, 'arquivos', [
+                                ...item.arquivos,
+                                ...novos,
+                              ])
+                            }
+                            e.target.value = ''
+                          }}
+                        />
+                        {item.arquivos.length > 0 && (
+                          <ul className="mt-1.5 space-y-1">
+                            {item.arquivos.map((arquivo, iArq) => (
+                              <li
+                                key={`${arquivo.name}-${iArq}`}
+                                className="flex items-center justify-between gap-2 text-[11px] bg-white border border-[#E5E1D8] rounded px-2 py-1"
+                              >
+                                <span className="flex items-center gap-1.5 min-w-0">
+                                  <Paperclip className="w-3 h-3 text-[#5B6470] shrink-0" />
+                                  <span className="truncate text-[#1A1D21]">{arquivo.name}</span>
+                                  <span className="text-[#5B6470] shrink-0">
+                                    {formatarTamanhoArquivo(arquivo.size)}
+                                  </span>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleAtualizarAssuntoPorId(
+                                      item.idTemp,
+                                      'arquivos',
+                                      item.arquivos.filter((_, i) => i !== iArq),
+                                    )
+                                  }
+                                  className="text-[#5B6470] hover:text-red-600 shrink-0"
+                                  title={`Remover anexo ${arquivo.name}`}
+                                  aria-label={`Remover anexo ${arquivo.name}`}
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
                       {/* Linha 1: Data e hora + Origem + Referência */}
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
@@ -3417,6 +3508,58 @@ export default function Folha() {
                       <p className="text-xs text-[#1A1D21] whitespace-pre-wrap leading-relaxed">
                         {item.registro}
                       </p>
+
+                      {/* Anexos do Assunto: abrir e baixar */}
+                      {(item.arquivos_assunto?.length ?? 0) > 0 && (
+                        <div className="mt-2 space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#5B6470] flex items-center gap-1">
+                            <Paperclip className="w-3 h-3" />
+                            Anexos ({item.arquivos_assunto!.length})
+                          </span>
+                          <ul className="space-y-1">
+                            {(item.arquivos_assunto ?? []).map((nomeArquivo) => {
+                              const urlArquivo = diamondApi.getAnexoAssuntoUrl(
+                                { id: item.id, arquivos_assunto: [nomeArquivo] },
+                                nomeArquivo,
+                              )
+                              if (!urlArquivo) return null
+                              const urlDownload = `${urlArquivo}${urlArquivo.includes('?') ? '&' : '?'}download=1`
+                              return (
+                                <li
+                                  key={nomeArquivo}
+                                  className="flex items-center justify-between gap-2 text-[11px] bg-white border border-[#E5E1D8] rounded px-2 py-1"
+                                >
+                                  <span className="flex items-center gap-1.5 min-w-0">
+                                    <Paperclip className="w-3 h-3 text-[#5B6470] shrink-0" />
+                                    <span className="truncate text-[#1A1D21]">{nomeArquivo}</span>
+                                  </span>
+                                  <span className="flex items-center gap-1 shrink-0">
+                                    <a
+                                      href={urlArquivo}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-[#0F766E] hover:text-[#0D5C56] p-1"
+                                      title={`Abrir ${nomeArquivo} em nova aba`}
+                                      aria-label={`Abrir anexo ${nomeArquivo} em nova aba`}
+                                    >
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                    <a
+                                      href={urlDownload}
+                                      download={nomeArquivo}
+                                      className="text-[#5B6470] hover:text-[#1A1D21] p-1"
+                                      title={`Baixar ${nomeArquivo}`}
+                                      aria-label={`Baixar anexo ${nomeArquivo}`}
+                                    >
+                                      <Download className="w-3 h-3" />
+                                    </a>
+                                  </span>
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        </div>
+                      )}
                     </div>
 
                     {/* Vínculos e Ação Criar Demanda */}

@@ -609,6 +609,15 @@ export const diamondApi = {
     return pb.files.getURL(record as any, record.audio_gravacao)
   },
 
+  /** URL de um anexo de arquivo do assunto da folha (campo file 'arquivos_assunto'). */
+  getAnexoAssuntoUrl(
+    record: { id: string; arquivos_assunto?: string[] },
+    nomeArquivo: string,
+  ): string | null {
+    if (!nomeArquivo) return null
+    return pb.files.getURL(record as any, nomeArquivo)
+  },
+
   async transcreverEExtrairReuniao(dados: {
     audio_base64?: string
     mime_type?: string
