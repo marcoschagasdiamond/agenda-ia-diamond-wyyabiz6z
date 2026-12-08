@@ -336,6 +336,8 @@ export interface FolhaDia {
   semente_germinada?: boolean
   /** Id do card de demanda criado ao germinar (link /card/:id). */
   card_germinado_id?: string
+  /** Anexos do assunto (campo file múltiplo 'anexos' da coleção folha_dia). */
+  anexos?: string[]
   created: string
   updated: string
   expand?: {
