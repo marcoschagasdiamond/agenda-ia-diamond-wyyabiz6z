@@ -118,6 +118,10 @@ import {
 } from '@/lib/sessaoRecuperacao'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { RefreshCw } from 'lucide-react'
+import {
+  ModalExtraiaConversa,
+  type SugestaoDemandaIA,
+} from '@/components/folha/ModalExtraiaConversa'
 
 export interface ItemRascunhoAssunto {
   idTemp: string
@@ -1500,6 +1504,149 @@ export default function Folha() {
       })
     } finally {
       setLoadingAdd(false)
+    }
+  }
+
+  // ---------- Parte 3: Extração IA de demandas de .txt de conversa WhatsApp ----------
+
+  // Modal de revisão das demandas sugeridas pela IA (a partir de anexo .txt no assunto)
+  const [modalExtraiaOpen, setModalExtraiaOpen] = useState(false)
+  const [extraiaCarregando, setExtraiaCarregando] = useState(false)
+  const [extraiaErro, setExtraiaErro] = useState<string | null>(null)
+  const [extraiaSugestoes, setExtraiaSugestoes] = useState<SugestaoDemandaIA[]>([])
+  const [extraiaResumo, setExtraiaResumo] = useState('')
+  const [extraiaNomeArquivo, setExtraiaNomeArquivo] = useState('')
+  // Assunto (folha_dia persistido) de onde partiu a extração — demandas herdão data/origem
+  const [extraiaAssuntoOrigem, setExtraiaAssuntoOrigem] = useState<FolhaDia | null>(null)
+  const [extraiaCriando, setExtraiaCriando] = useState(false)
+  const [extraiaErroCriacao, setExtraiaErroCriacao] = useState<string | null>(null)
+
+  // Detecta o primeiro anexo .txt do assunto (conversa exportada do WhatsApp)
+  const encontrarAnexoTxt = (item: FolhaDia): string | null => {
+    const arquivos = item.arquivos_assunto ?? []
+    return arquivos.find((a) => a.toLowerCase().endsWith('.txt')) || null
+  }
+
+  // Baixa o texto do anexo .txt (via URL autenticada do PocketBase) para enviar à IA
+  const lerTextoAnexoTxt = async (itemId: string, nomeArquivo: string): Promise<string> => {
+    const url = diamondApi.getAnexoAssuntoUrl(
+      { id: itemId, arquivos_assunto: [nomeArquivo] },
+      nomeArquivo,
+    )
+    if (!url) throw new Error('Não foi possível gerar a URL do anexo.')
+    // pb.files.getURL já devolve URL do arquivo (pública ou com token quando exigido)
+    const res = await fetch(url)
+    if (!res.ok) {
+      throw new Error(`Falha ao baixar o anexo ${nomeArquivo} (HTTP ${res.status}).`)
+    }
+    return await res.text()
+  }
+
+  // Abre o fluxo: baixa o .txt, envia ao endpoint, abre modal com sugestões
+  const handleAbrirExtraiaConversa = async (item: FolhaDia) => {
+    const anexo = encontrarAnexoTxt(item)
+    if (!anexo) return
+
+    setExtraiaAssuntoOrigem(item)
+    setExtraiaNomeArquivo(anexo)
+    setExtraiaErro(null)
+    setExtraiaErroCriacao(null)
+    setExtraiaSugestoes([])
+    setExtraiaResumo('')
+    setExtraiaCarregando(true)
+    setModalExtraiaOpen(true)
+
+    try {
+      const texto = await lerTextoAnexoTxt(item.id, anexo)
+      const resp = await diamondApi.extraiaConversa({
+        texto,
+        nome_arquivo: anexo,
+        data_referencia: new Date().toISOString(),
+      })
+      if (!resp.sucesso) {
+        throw new Error(resp.mensagem || 'A IA não retornou sugestões para esta conversa.')
+      }
+      setExtraiaResumo(resp.resumo || '')
+      setExtraiaSugestoes(
+        (resp.sugestoes || []).map((s) => ({
+          registro: s.registro,
+          data_hora: s.data_hora || null,
+          prioridade: s.prioridade,
+          contato_id: s.contato_id || item.contato || null,
+          origem_ref: s.origem_ref || `WhatsApp · ${anexo}`,
+          marcada: true, // checkbox marcado por padrão
+        })),
+      )
+    } catch (err) {
+      // Erro exibido com status e mensagem — nunca engolir
+      setExtraiaErro(mensagemDeErro(err))
+    } finally {
+      setExtraiaCarregando(false)
+    }
+  }
+
+  const handleToggleSugestaoExtraia = (idx: number) => {
+    setExtraiaSugestoes((prev) =>
+      prev.map((s, i) => (i === idx ? { ...s, marcada: !s.marcada } : s)),
+    )
+  }
+
+  const handleToggleTodasSugestoesExtraia = (marcar: boolean) => {
+    setExtraiaSugestoes((prev) => prev.map((s) => ({ ...s, marcada: marcar })))
+  }
+
+  const handleChangeContatoSugestaoExtraia = (idx: number, contatoId: string | null) => {
+    setExtraiaSugestoes((prev) =>
+      prev.map((s, i) => (i === idx ? { ...s, contato_id: contatoId } : s)),
+    )
+  }
+
+  // Aprovar: cria os lançamentos SOMENTE das demandas marcadas (mesmo formato de
+  // registro de folha_dia usado nos assuntos), herdados do assunto de origem
+  const handleAprovarExtraiaConversa = async () => {
+    const marcadas = extraiaSugestoes.filter((s) => s.marcada)
+    if (marcadas.length === 0 || !extraiaAssuntoOrigem) return
+
+    setExtraiaCriando(true)
+    setExtraiaErroCriacao(null)
+    try {
+      const dataPart =
+        extraiaAssuntoOrigem.data_hora?.slice(0, 10) ||
+        extraiaAssuntoOrigem.data ||
+        new Date().toISOString().split('T')[0]
+      const pendentesAtuais = folhaItems.filter((i) => i.status === 'pendente')
+      let proximaOrdem = pendentesAtuais.length > 0 ? pendentesAtuais.length + 1 : 1
+
+      for (const s of marcadas) {
+        await diamondApi.createFolhaDia({
+          data: dataPart,
+          data_hora: s.data_hora || extraiaAssuntoOrigem.data_hora || undefined,
+          ordem: proximaOrdem++,
+          registro: s.registro,
+          tipo_origem: 'whatsapp',
+          origem_ref: s.origem_ref || extraiaNomeArquivo,
+          status: 'pendente',
+          contato: s.contato_id || undefined,
+          timeline: extraiaAssuntoOrigem.timeline || undefined,
+          projeto: extraiaAssuntoOrigem.projeto || undefined,
+        })
+      }
+
+      const n = marcadas.length
+      toast({
+        title: `${n} ${n === 1 ? 'lançamento criado' : 'lançamentos criados'}!`,
+        description: 'As demandas aprovadas foram registradas na Folha do Dia.',
+      })
+
+      // Fecha o modal e atualiza a lista
+      setModalExtraiaOpen(false)
+      setExtraiaSugestoes([])
+      await carregarDados()
+    } catch (err) {
+      // Erro exibido com status e mensagem — sem engolir
+      setExtraiaErroCriacao(mensagemDeErro(err))
+    } finally {
+      setExtraiaCriando(false)
     }
   }
 
@@ -3092,6 +3239,33 @@ export default function Folha() {
                       {item.semente_germinada && item.card_germinado_id && (
                         <SeloSementeGerminada cardId={item.card_germinado_id} />
                       )}
+
+                      {/* Extração IA: anexo .txt de conversa WhatsApp no assunto */}
+                      {encontrarAnexoTxt(item) && (
+                        <div className="mt-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={extraiaCarregando}
+                            onClick={() => handleAbrirExtraiaConversa(item)}
+                            className="h-6 px-2 text-[11px] text-[#0F766E] border-[#0F766E]/30 hover:bg-[#0F766E]/10 gap-1"
+                            aria-label={`Extrair demandas com IA do anexo ${encontrarAnexoTxt(item)}`}
+                          >
+                            {extraiaCarregando ? (
+                              <>
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                Analisando conversa...
+                              </>
+                            ) : (
+                              <>
+                                <Sparkles className="w-3 h-3" />
+                                Extrair demandas com IA
+                              </>
+                            )}
+                          </Button>
+                        </div>
+                      )}
                     </div>
 
                     {/* Rodapé do card */}
@@ -3885,6 +4059,32 @@ export default function Folha() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Parte 3: Modal de revisão das demandas sugeridas pela IA (anexo .txt no assunto) */}
+      <ModalExtraiaConversa
+        aberto={modalExtraiaOpen}
+        onFechar={() => {
+          setModalExtraiaOpen(false)
+          setExtraiaAssuntoOrigem(null)
+          setExtraiaErro(null)
+          setExtraiaErroCriacao(null)
+        }}
+        nomeArquivo={extraiaNomeArquivo}
+        sugestoes={extraiaSugestoes}
+        resumo={extraiaResumo}
+        contatoSugeridoNome={
+          extraiaSugestoes.length === 1
+            ? contatos.find((c) => c.id === extraiaSugestoes[0].contato_id)?.nome || ''
+            : ''
+        }
+        onChangeContatoSugestao={handleChangeContatoSugestaoExtraia}
+        onToggleSugestao={handleToggleSugestaoExtraia}
+        onToggleTodas={handleToggleTodasSugestoesExtraia}
+        onAprovar={handleAprovarExtraiaConversa}
+        criando={extraiaCriando}
+        erroCriacao={extraiaErroCriacao}
+        contatos={contatos}
+      />
 
       {/* Modal Germinar Semente: cascata categoria → fluxo → coluna; card nunca órfão */}
       <ModalGerminarSemente

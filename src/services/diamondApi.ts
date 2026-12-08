@@ -694,6 +694,58 @@ export const diamondApi = {
     return await pb.collection('folha_dia').delete(id)
   },
 
+  /** Sugestão de demanda extraída por IA de uma conversa do WhatsApp (.txt anexado ao assunto). */
+  async extraiaConversa(dados: {
+    texto: string
+    nome_arquivo?: string
+    data_referencia?: string
+  }): Promise<{
+    sucesso: boolean
+    ia_utilizada?: string
+    resumo?: string
+    contato_id_sugerido?: string | null
+    contatos_cruzados?: Array<{
+      contato_id: string
+      nome: string
+      empresa?: string
+      telefone?: string
+      como_casou: 'nome' | 'telefone'
+      candidato: string
+    }>
+    sugestoes: Array<{
+      registro: string
+      tipo_origem: 'whatsapp'
+      data_hora: string | null
+      prioridade: 'baixa' | 'media' | 'alta' | 'urgente'
+      contato_id: string | null
+      origem_ref: string
+    }>
+    codigo?: string
+    mensagem?: string
+  }> {
+    const res = await fetch(`${import.meta.env.VITE_POCKETBASE_URL}/backend/v1/extraia-conversa`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: pb.authStore.token,
+      },
+      body: JSON.stringify(dados),
+    })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      // Propaga status HTTP e mensagem do servidor — nunca engolir o erro
+      const err = new Error(
+        json?.mensagem ||
+          json?.error ||
+          `Falha ao extrair demandas da conversa (HTTP ${res.status})`,
+      )
+      ;(err as any).codigo = json?.codigo
+      ;(err as any).status = res.status
+      throw err
+    }
+    return json
+  },
+
   // Cards (Kanban)
   async listCards(filtroExtra?: string): Promise<Card[]> {
     return await pb.collection('cards').getFullList<Card>({
