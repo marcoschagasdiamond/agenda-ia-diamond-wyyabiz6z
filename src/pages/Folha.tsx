@@ -65,6 +65,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { CampoVinculoBusca, type OpcaoVinculo } from '@/components/folha/CampoVinculoBusca'
 import { GravadorReuniao } from '@/components/folha/GravadorReuniao'
 import { ModalNovaReuniaoFolha } from '@/components/folha/ModalNovaReuniaoFolha'
 import { Button } from '@/components/ui/button'
@@ -2001,6 +2002,35 @@ export default function Folha() {
     [folhaItems],
   )
 
+  // Opções dos CampoVinculoBusca do formulário de assuntos (projeto/negócio/fluxo filtram
+  // localmente; contato busca server-side dentro do próprio componente)
+  const opcoesProjetosVinculo = useMemo<OpcaoVinculo[]>(
+    () => projetos.map((p) => ({ id: p.id, label: p.nome })),
+    [projetos],
+  )
+  const opcoesNegociosVinculo = useMemo<OpcaoVinculo[]>(
+    () => negocios.map((ng) => ({ id: ng.id, label: ng.nome })),
+    [negocios],
+  )
+  const opcoesFluxosVinculo = useMemo<OpcaoVinculo[]>(
+    () =>
+      fluxos
+        .filter((flx) => flx.ativo !== false)
+        .map((flx) => {
+          const cat = categorias.find((c) => c.id === flx.categoria)
+          const nomeFluxo = flx.nome || flx.titulo || 'Fluxo'
+          return {
+            id: flx.id,
+            label: cat ? `${cat.nome} › ${nomeFluxo}` : nomeFluxo,
+          }
+        }),
+    [fluxos, categorias],
+  )
+  const opcoesTimelinesVinculo = useMemo<OpcaoVinculo[]>(
+    () => marcosTimeline.map((m) => ({ id: m.nome, label: `⏳ ${m.nome}` })),
+    [marcosTimeline],
+  )
+
   const contagemSementesPorTese = useMemo(() => {
     const counts: Record<string, number> = { sem_tese: 0 }
     tesesSementes.forEach((t) => {
@@ -2522,13 +2552,13 @@ export default function Folha() {
                         </div>
                       </div>
 
-                      {/* Linha 2: Vínculos Opcionais (Fluxo, Projeto, Timeline, Contato) */}
+                      {/* Linha 2: Vínculos Opcionais (Fluxo, Projeto, Negócio, Timeline, Contato) */}
                       <div className="pt-2 border-t border-[#E5E1D8]/50">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-[#0F766E] block mb-2">
                           Vínculos do Assunto (Opcionais)
                         </span>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                          {/* 1. Vincular a Fluxo */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+                          {/* 1. Vincular a Fluxo (busca) */}
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <label className="text-[11px] font-semibold text-[#5B6470] flex items-center gap-1">
@@ -2545,55 +2575,18 @@ export default function Folha() {
                                 Criar
                               </button>
                             </div>
-                            <Select
-                              value={item.fluxo}
-                              onValueChange={(v) => {
-                                if (v === '__create_new__') {
-                                  handleAbrirCriarFluxo(item.idTemp)
-                                } else {
-                                  handleAtualizarAssuntoPorId(item.idTemp, 'fluxo', v)
-                                }
-                              }}
-                            >
-                              <SelectTrigger className="text-xs h-8 bg-white border-[#E5E1D8]">
-                                <SelectValue placeholder="Automático (IA)" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem
-                                  value="__create_new__"
-                                  className="text-[#0F766E] font-semibold bg-[#0F766E]/5 hover:bg-[#0F766E]/15 focus:bg-[#0F766E]/15 cursor-pointer border-b border-[#E5E1D8] mb-1"
-                                >
-                                  + Criar novo fluxo...
-                                </SelectItem>
-                                <SelectItem value="none">Automático (Deixar para IA)</SelectItem>
-                                {fluxos
-                                  .filter((flx) => flx.ativo !== false || flx.id === item.fluxo)
-                                  .map((flx) => {
-                                    const cat = categorias.find((c) => c.id === flx.categoria)
-                                    const nomeFluxo = flx.nome || flx.titulo || 'Fluxo'
-                                    const label = cat ? `${cat.nome} › ${nomeFluxo}` : nomeFluxo
-                                    return (
-                                      <SelectItem key={flx.id} value={flx.id}>
-                                        <span className="flex items-center gap-1.5">
-                                          <span
-                                            className="w-2 h-2 rounded-full shrink-0"
-                                            style={{ backgroundColor: flx.cor || '#0F766E' }}
-                                          />
-                                          {label}
-                                          {flx.ativo === false && (
-                                            <span className="text-[9px] text-[#DC2626] italic ml-1">
-                                              (Inativo)
-                                            </span>
-                                          )}
-                                        </span>
-                                      </SelectItem>
-                                    )
-                                  })}
-                              </SelectContent>
-                            </Select>
+                            <CampoVinculoBusca
+                              label="Fluxo"
+                              rotuloVisivel={false}
+                              tipo="fluxo"
+                              valor={item.fluxo}
+                              opcoes={opcoesFluxosVinculo}
+                              onChange={(v) => handleAtualizarAssuntoPorId(item.idTemp, 'fluxo', v)}
+                              placeholder="Automático (IA)"
+                            />
                           </div>
 
-                          {/* 2. Vincular a Projeto */}
+                          {/* 2. Vincular a Projeto (busca) */}
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <label className="text-[11px] font-semibold text-[#5B6470] flex items-center gap-1">
@@ -2610,37 +2603,41 @@ export default function Folha() {
                                 Criar
                               </button>
                             </div>
-                            <Select
-                              value={item.projetoId}
-                              onValueChange={(v) => {
-                                if (v === '__create_new__') {
-                                  handleAbrirCriarProjeto(item.idTemp)
-                                } else {
-                                  handleAtualizarAssuntoPorId(item.idTemp, 'projetoId', v)
-                                }
-                              }}
-                            >
-                              <SelectTrigger className="text-xs h-8 bg-white border-[#E5E1D8]">
-                                <SelectValue placeholder="Automático (IA)" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem
-                                  value="__create_new__"
-                                  className="text-[#0F766E] font-semibold bg-[#0F766E]/5 hover:bg-[#0F766E]/15 focus:bg-[#0F766E]/15 cursor-pointer border-b border-[#E5E1D8] mb-1"
-                                >
-                                  + Criar novo projeto...
-                                </SelectItem>
-                                <SelectItem value="none">Automático (Deixar para IA)</SelectItem>
-                                {projetos.map((p) => (
-                                  <SelectItem key={p.id} value={p.id}>
-                                    {p.nome}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                            <CampoVinculoBusca
+                              label="Projeto"
+                              rotuloVisivel={false}
+                              tipo="projeto"
+                              valor={item.projetoId}
+                              opcoes={opcoesProjetosVinculo}
+                              onChange={(v) =>
+                                handleAtualizarAssuntoPorId(item.idTemp, 'projetoId', v)
+                              }
+                              placeholder="Automático (IA)"
+                            />
                           </div>
 
-                          {/* 3. Vincular a Timeline */}
+                          {/* 2b. Vincular a Negócio (busca) */}
+                          <div>
+                            <div className="flex items-center justify-between mb-1">
+                              <label className="text-[11px] font-semibold text-[#5B6470] flex items-center gap-1">
+                                <Sparkles className="w-3 h-3 text-[#0F766E]" />
+                                Vincular a Negócio
+                              </label>
+                            </div>
+                            <CampoVinculoBusca
+                              label="Negócio"
+                              rotuloVisivel={false}
+                              tipo="negocio"
+                              valor={item.negocioId}
+                              opcoes={opcoesNegociosVinculo}
+                              onChange={(v) =>
+                                handleAtualizarAssuntoPorId(item.idTemp, 'negocioId', v)
+                              }
+                              placeholder="Nenhum"
+                            />
+                          </div>
+
+                          {/* 3. Vincular a Timeline (busca) */}
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <label className="text-[11px] font-semibold text-[#5B6470] flex items-center gap-1">
@@ -2657,46 +2654,24 @@ export default function Folha() {
                                 Criar
                               </button>
                             </div>
-                            <Select
-                              value={item.timeline || '__empty__'}
-                              onValueChange={(v) => {
-                                if (v === '__create_new__') {
-                                  handleAbrirCriarTimeline(item.idTemp)
-                                } else if (v === '__empty__') {
-                                  handleAtualizarAssuntoPorId(item.idTemp, 'timeline', '')
-                                } else {
-                                  handleAtualizarAssuntoPorId(item.idTemp, 'timeline', v)
-                                }
-                              }}
-                            >
-                              <SelectTrigger className="text-xs h-8 bg-white border-[#E5E1D8]">
-                                <SelectValue placeholder="Selecione ou crie um marco" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem
-                                  value="__create_new__"
-                                  className="text-[#0F766E] font-semibold bg-[#0F766E]/5 hover:bg-[#0F766E]/15 focus:bg-[#0F766E]/15 cursor-pointer border-b border-[#E5E1D8] mb-1"
-                                >
-                                  + Criar novo marco de timeline...
-                                </SelectItem>
-                                <SelectItem value="__empty__">Nenhum (Livre)</SelectItem>
-                                {marcosTimeline.map((m) => (
-                                  <SelectItem key={m.id} value={m.nome}>
-                                    ⏳ {m.nome}
-                                  </SelectItem>
-                                ))}
-                                {/* Se o usuário digitou ou tem um valor customizado que não está na lista de marcos */}
-                                {item.timeline &&
-                                  !marcosTimeline.some((m) => m.nome === item.timeline) && (
-                                    <SelectItem value={item.timeline}>
-                                      ⏳ {item.timeline} (Personalizado)
-                                    </SelectItem>
-                                  )}
-                              </SelectContent>
-                            </Select>
+                            <CampoVinculoBusca
+                              label="Timeline"
+                              rotuloVisivel={false}
+                              tipo="negocio"
+                              valor={item.timeline || 'none'}
+                              opcoes={opcoesTimelinesVinculo}
+                              onChange={(v) =>
+                                handleAtualizarAssuntoPorId(
+                                  item.idTemp,
+                                  'timeline',
+                                  v === 'none' ? '' : v,
+                                )
+                              }
+                              placeholder="Nenhum (Livre)"
+                            />
                           </div>
 
-                          {/* 4. Vincular a Contato */}
+                          {/* 4. Vincular a Contato (busca server-side paginada) */}
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <label className="text-[11px] font-semibold text-[#5B6470] flex items-center gap-1">
@@ -2713,34 +2688,17 @@ export default function Folha() {
                                 Criar
                               </button>
                             </div>
-                            <Select
-                              value={item.contatoId}
-                              onValueChange={(v) => {
-                                if (v === '__create_new__') {
-                                  handleAbrirCriarContato(item.idTemp)
-                                } else {
-                                  handleAtualizarAssuntoPorId(item.idTemp, 'contatoId', v)
-                                }
-                              }}
-                            >
-                              <SelectTrigger className="text-xs h-8 bg-white border-[#E5E1D8]">
-                                <SelectValue placeholder="Automático (IA)" />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem
-                                  value="__create_new__"
-                                  className="text-[#0F766E] font-semibold bg-[#0F766E]/5 hover:bg-[#0F766E]/15 focus:bg-[#0F766E]/15 cursor-pointer border-b border-[#E5E1D8] mb-1"
-                                >
-                                  + Criar novo contato...
-                                </SelectItem>
-                                <SelectItem value="none">Automático (Deixar para IA)</SelectItem>
-                                {contatos.map((c) => (
-                                  <SelectItem key={c.id} value={c.id}>
-                                    {c.nome} {c.empresa ? `(${c.empresa})` : ''}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                            <CampoVinculoBusca
+                              label="Contato"
+                              rotuloVisivel={false}
+                              tipo="contato"
+                              valor={item.contatoId}
+                              opcoes={[]}
+                              onChange={(v) =>
+                                handleAtualizarAssuntoPorId(item.idTemp, 'contatoId', v)
+                              }
+                              placeholder="Automático (IA)"
+                            />
                           </div>
                         </div>
                       </div>

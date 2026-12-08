@@ -13,8 +13,10 @@ export interface OpcaoVinculo {
 }
 
 interface CampoVinculoBuscaProps {
-  /** Rótulo visível do campo (acessibilidade) */
+  /** Rótulo do campo (acessibilidade e cabeçalho interno) */
   label: string
+  /** Mostra a Label interna (padrão). Desligue quando o campo já tem cabeçalho próprio. */
+  rotuloVisivel?: boolean
   /** 'contato' busca server-side paginada (base com milhares de registros); demais filtram local */
   tipo: 'contato' | 'projeto' | 'negocio' | 'fluxo'
   valor: string // id do vínculo ou 'none'
@@ -32,6 +34,7 @@ interface CampoVinculoBuscaProps {
  */
 export function CampoVinculoBusca({
   label,
+  rotuloVisivel = true,
   tipo,
   valor,
   opcoes,
@@ -152,7 +155,7 @@ export function CampoVinculoBusca({
 
   return (
     <div className="space-y-1.5" ref={containerRef}>
-      <Label className="text-xs font-medium text-[#5B6470]">{label}</Label>
+      {rotuloVisivel && <Label className="text-xs font-medium text-[#5B6470]">{label}</Label>}
       <div className="relative">
         <button
           type="button"
