@@ -19,10 +19,14 @@ interface CampoVinculoBuscaProps {
   rotuloVisivel?: boolean
   /** 'contato' busca server-side paginada (base com milhares de registros); demais filtram local */
   tipo: 'contato' | 'projeto' | 'negocio' | 'fluxo'
-  valor: string // id do vínculo ou 'none'
+  valor: string // id do vínculo, valorVazio (padrão 'none') ou ''
   opcoes: OpcaoVinculo[]
   onChange: (valor: string) => void
   placeholder?: string
+  /** Valor que representa "nada selecionado" (padrão 'none'). Ex.: 'todos' em filtros. */
+  valorVazio?: string
+  /** Rótulo da opção que limpa a seleção (padrão 'Sem vínculo'). */
+  rotuloSemVinculo?: string
 }
 
 /**
@@ -40,6 +44,8 @@ export function CampoVinculoBusca({
   opcoes,
   onChange,
   placeholder,
+  valorVazio = 'none',
+  rotuloSemVinculo = 'Sem vínculo',
 }: CampoVinculoBuscaProps) {
   const ehContato = tipo === 'contato'
   const [aberto, setAberto] = useState(false)
@@ -57,7 +63,7 @@ export function CampoVinculoBusca({
   // rótulo conhecido (cache local) enquanto não há busca nova.
   const rotulosCacheRef = useRef<Record<string, string>>({})
   const rotuloSelecionado =
-    valor && valor !== 'none'
+    valor && valor !== valorVazio
       ? rotulosCacheRef.current[valor] ||
         opcoes.find((o) => o.id === valor)?.label ||
         opcoesEfetivas.find((o) => o.id === valor)?.label ||
@@ -116,7 +122,7 @@ export function CampoVinculoBusca({
   // busca o contato uma única vez pelo id para exibir o nome.
   const [rotuloPendente, setRotuloPendente] = useState(false)
   useEffect(() => {
-    if (!ehContato || !valor || valor === 'none') return
+    if (!ehContato || !valor || valor === valorVazio) return
     if (rotulosCacheRef.current[valor]) return
     let ativo = true
     setRotuloPendente(true)
@@ -135,7 +141,7 @@ export function CampoVinculoBusca({
     return () => {
       ativo = false
     }
-  }, [valor, ehContato])
+  }, [valor, ehContato, valorVazio])
 
   const termoNorm = termo.trim().toLowerCase()
   const filtradas = ehContato
@@ -168,8 +174,8 @@ export function CampoVinculoBusca({
             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]/40',
           )}
         >
-          <span className={cn('truncate', !valor || valor === 'none' ? 'text-[#5B6470]' : '')}>
-            {valor && valor !== 'none'
+          <span className={cn('truncate', !valor || valor === valorVazio ? 'text-[#5B6470]' : '')}>
+            {valor && valor !== valorVazio
               ? rotuloSelecionado !== 'Carregado'
                 ? rotuloSelecionado
                 : rotuloPendente
@@ -224,15 +230,15 @@ export function CampoVinculoBusca({
                   <button
                     type="button"
                     role="option"
-                    aria-selected={valor === 'none'}
-                    onClick={() => selecionar('none')}
+                    aria-selected={valor === valorVazio}
+                    onClick={() => selecionar(valorVazio)}
                     className={cn(
                       'flex w-full items-center justify-between px-3 py-2 text-xs hover:bg-[#F5F3EE]',
-                      valor === 'none' && 'bg-[#0F766E]/5 font-semibold text-[#0F766E]',
+                      valor === valorVazio && 'bg-[#0F766E]/5 font-semibold text-[#0F766E]',
                     )}
                   >
-                    <span>Sem vínculo</span>
-                    {valor === 'none' && <Check className="h-3.5 w-3.5" />}
+                    <span>{rotuloSemVinculo}</span>
+                    {valor === valorVazio && <Check className="h-3.5 w-3.5" />}
                   </button>
                   {filtradas.map((o) => (
                     <button

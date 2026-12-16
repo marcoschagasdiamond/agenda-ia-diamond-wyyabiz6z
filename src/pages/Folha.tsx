@@ -3329,7 +3329,8 @@ export default function Folha() {
               filtrosFolha.estadoDemanda !== 'todos' ||
               filtrosFolha.estadoFluxo !== 'todos' ||
               filtrosFolha.projetoId !== 'todos' ||
-              filtrosFolha.fluxoId !== 'todos') && (
+              filtrosFolha.fluxoId !== 'todos' ||
+              filtrosFolha.contatoId !== 'todos') && (
               <Button
                 type="button"
                 variant="outline"

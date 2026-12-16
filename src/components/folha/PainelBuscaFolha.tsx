@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { TeseSemente } from '@/types'
+import { CampoVinculoBusca } from './CampoVinculoBusca'
 import { AbaCofreTeses } from './AbaCofreTeses'
 
 export type PeriodoFiltro = 'todos' | 'hoje' | 'esta_semana' | 'este_mes' | 'personalizado'
@@ -391,19 +392,21 @@ export const PainelBuscaFolha: React.FC<PainelBuscaFolhaProps> = ({
               <label className="text-[11px] font-semibold text-[#5B6470] block mb-1">
                 Vínculo: Contato
               </label>
-              <Select value={filtros.contatoId} onValueChange={(v) => atualizar('contatoId', v)}>
-                <SelectTrigger className="text-xs h-8 bg-white border-[#E5E1D8]">
-                  <SelectValue placeholder="Todos os contatos" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="todos">Todos os contatos</SelectItem>
-                  {contatos.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.nome} {c.empresa ? `(${c.empresa})` : ''}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {/* Busca server-side paginada — base com milhares de contatos, nunca lista única */}
+              <CampoVinculoBusca
+                label="Vínculo: Contato"
+                rotuloVisivel={false}
+                tipo="contato"
+                valor={filtros.contatoId}
+                opcoes={contatos.map((c) => ({
+                  id: c.id,
+                  label: `${c.nome}${c.empresa ? ` (${c.empresa})` : ''}`,
+                }))}
+                onChange={(v) => atualizar('contatoId', v)}
+                valorVazio="todos"
+                rotuloSemVinculo="Todos os contatos"
+                placeholder="Todos os contatos"
+              />
             </div>
 
             {/* Vínculo: Timeline */}
