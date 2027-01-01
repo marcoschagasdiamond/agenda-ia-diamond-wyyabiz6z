@@ -65,6 +65,7 @@ export default function GestaoProjetos({ onRecarregarGlobal }: GestaoProjetosPro
   const [dataInicio, setDataInicio] = useState('')
   const [dataFim, setDataFim] = useState('')
   const [salvando, setSalvando] = useState(false)
+  const [excluindo, setExcluindo] = useState<string | null>(null)
 
   const carregarDados = async () => {
     setCarregando(true)
@@ -153,14 +154,26 @@ export default function GestaoProjetos({ onRecarregarGlobal }: GestaoProjetosPro
   }
 
   const handleExcluir = async (id: string, nomeProj: string) => {
-    if (!confirm(`Deseja realmente excluir o projeto "${nomeProj}"?`)) return
+    if (
+      !confirm(
+        `Deseja realmente excluir o projeto "${nomeProj}"?\n\n` +
+          'Serão excluídos também fases do cronograma, membros de equipe, investidores e lançamentos financeiros deste projeto.',
+      )
+    )
+      return
+    setExcluindo(id)
     try {
       await diamondApi.deleteProjeto(id)
       toast({ title: 'Projeto excluído' })
       await carregarDados()
       onRecarregarGlobal?.()
-    } catch {
-      toast({ title: 'Erro ao excluir projeto', variant: 'destructive' })
+    } catch (err) {
+      toast({
+        title: err instanceof Error ? err.message : 'Erro ao excluir projeto',
+        variant: 'destructive',
+      })
+    } finally {
+      setExcluindo(null)
     }
   }
 
@@ -304,10 +317,12 @@ export default function GestaoProjetos({ onRecarregarGlobal }: GestaoProjetosPro
                   size="icon"
                   variant="ghost"
                   onClick={() => handleExcluir(p.id, p.nome)}
+                  disabled={excluindo === p.id}
+                  aria-label={`Excluir projeto ${p.nome}`}
                   className="w-7 h-7 text-red-600 hover:bg-red-50"
                   title="Excluir Projeto"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className={`w-3.5 h-3.5 ${excluindo === p.id ? 'animate-pulse' : ''}`} />
                 </Button>
               </div>
             </div>

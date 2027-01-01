@@ -40,6 +40,53 @@ import type {
   NotificacaoSistema,
 } from '@/types'
 
+// Sub-recursos do projeto cuja relação com 'projetos' é OBRIGATÓRIA (required)
+// e que, por isso, bloqueiam a exclusão do projeto no PocketBase (400
+// "required relation reference" — causa vista nos logs de produção).
+// Relações OPCIONAIS (cards, valores de campos personalizados, eventos etc.)
+// não bloqueiam e são preservadas.
+const COLECOES_FILHAS_PROJETO = [
+  { colecao: 'projeto_fases', rotulo: 'fase(s) do cronograma' },
+  { colecao: 'projeto_equipe', rotulo: 'membro(s) de equipe' },
+  { colecao: 'projeto_investidores', rotulo: 'investidor(es)' },
+  { colecao: 'projeto_financeiro', rotulo: 'lançamento(s) financeiro(s)' },
+  { colecao: 'clientes_projetos', rotulo: 'vínculo(s) com cliente' },
+] as const
+
+// Lista os ids dos vínculos obrigatórios de um projeto. Se alguma coleção não
+// pôde ser consultada, devolve null — a exclusão para e a UI mostra o que
+// está vinculado, em vez de apagar dados sem poder conferir.
+async function listarIdsVinculosObrigatorios(
+  projetoId: string,
+): Promise<Record<string, string[]> | null> {
+  const idsPorColecao: Record<string, string[]> = {}
+  for (const { colecao } of COLECOES_FILHAS_PROJETO) {
+    try {
+      const registros = await pb.collection(colecao).getFullList<{ id: string }>({
+        filter: `projeto = "${projetoId}"`,
+        fields: 'id',
+      })
+      idsPorColecao[colecao] = registros.map((r) => r.id)
+    } catch {
+      return null
+    }
+  }
+  return idsPorColecao
+}
+
+// Conta os vínculos obrigatórios restantes (para a mensagem de erro clara,
+// quando algo ainda bloqueia a exclusão).
+async function contarVinculosProjeto(projetoId: string): Promise<string[]> {
+  const ids = await listarIdsVinculosObrigatorios(projetoId)
+  if (!ids) return []
+  const bloqueios: string[] = []
+  for (const { colecao, rotulo } of COLECOES_FILHAS_PROJETO) {
+    const n = ids[colecao]?.length ?? 0
+    if (n > 0) bloqueios.push(`${n} ${rotulo}`)
+  }
+  return bloqueios
+}
+
 export const diamondApi = {
   // Profiles
   async getProfile(userId: string): Promise<Profile | null> {
@@ -193,7 +240,31 @@ export const diamondApi = {
   },
 
   async deleteProjeto(id: string): Promise<boolean> {
-    return await pb.collection('projetos').delete(id)
+    // Exclui os vínculos OBRIGATÓRIOS (relações required) e depois o projeto —
+    // sem isso o PocketBase bloqueia o DELETE do projeto com 400
+    // "Failed to delete record. Make sure that the record is not part of a
+    // required relation reference." (causa vista nos logs de produção).
+    const vinculos = await listarIdsVinculosObrigatorios(id)
+    if (vinculos) {
+      for (const { colecao } of COLECOES_FILHAS_PROJETO) {
+        for (const vinculoId of vinculos[colecao] ?? []) {
+          await pb.collection(colecao).delete(vinculoId)
+        }
+      }
+    }
+    try {
+      return await pb.collection('projetos').delete(id)
+    } catch (err) {
+      const status = (err as { status?: number })?.status
+      if (status !== 400) throw err
+      const bloqueios = await contarVinculosProjeto(id)
+      if (bloqueios.length === 0) throw err
+      const detalhes = bloqueios.join(', ')
+      throw new Error(
+        `Projeto não excluído: existem vínculos que impedem a exclusão (${detalhes}). ` +
+          'Exclua-os na página do projeto antes de excluir o projeto.',
+      )
+    }
   },
 
   // Projeto Fases
