@@ -157,7 +157,8 @@ export default function GestaoProjetos({ onRecarregarGlobal }: GestaoProjetosPro
     if (
       !confirm(
         `Deseja realmente excluir o projeto "${nomeProj}"?\n\n` +
-          'Serão excluídos também fases do cronograma, membros de equipe, investidores e lançamentos financeiros deste projeto.',
+          'Serão excluídos também, junto com o projeto: fases do cronograma, membros de equipe, investidores, lançamentos financeiros e os vínculos deste projeto com clientes. ' +
+          'O cadastro dos clientes em si não é afetado. Cards, eventos e valores de campos personalizados não são excluídos.',
       )
     )
       return
