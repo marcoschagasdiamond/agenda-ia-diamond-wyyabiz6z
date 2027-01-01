@@ -14,6 +14,7 @@ import {
   Loader2,
   FolderKanban,
   UserRoundPlus,
+  UsersRound,
   AlertCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,10 @@ import { ModalImportarContatos } from '@/components/contatos/ModalImportarContat
 import { ModalEditarContato } from '@/components/contatos/ModalEditarContato'
 import { PainelGruposContatos } from '@/components/contatos/PainelGruposContatos'
 import { ModalAdicionarContatoGrupo } from '@/components/contatos/ModalAdicionarContatoGrupo'
+import {
+  ModalGrupoMembros,
+  type ModoModalGrupoMembros,
+} from '@/components/contatos/ModalGrupoMembros'
 import { listarGruposContatos, removerContatoDoGrupo } from '@/services/gruposContatos'
 import { listarContatosDaPagina } from '@/services/buscaContatosParaGrupo'
 import { diamondApi } from '@/services/diamondApi'
@@ -71,6 +76,10 @@ export default function Contatos() {
 
   // Modal Adicionar contatos ao grupo selecionado
   const [modalAdicionarOpen, setModalAdicionarOpen] = useState(false)
+  // Modal "+ Grupo" / marcação múltipla de membros (criar grupo ou adicionar
+  // vários de uma vez ao grupo selecionado)
+  const [modalGrupoMembrosOpen, setModalGrupoMembrosOpen] = useState(false)
+  const [modoGrupoMembros, setModoGrupoMembros] = useState<ModoModalGrupoMembros>('criar')
   const [removendoId, setRemovendoId] = useState<string | null>(null)
 
   // Em telas pequenas (< lg) o painel de grupos abre em sheet/drawer — a coluna
@@ -142,6 +151,18 @@ export default function Contatos() {
     setContatoEditando(null)
     setModalModo('criar')
     setModalOpen(true)
+  }
+
+  /** "+ Grupo" no topo: cria grupo e marca vários membros de uma vez. */
+  const abrirCriarGrupo = () => {
+    setModoGrupoMembros('criar')
+    setModalGrupoMembrosOpen(true)
+  }
+
+  /** Marcação múltipla de membros para o grupo já selecionado. */
+  const abrirAdicionarVarios = () => {
+    setModoGrupoMembros('adicionar')
+    setModalGrupoMembrosOpen(true)
   }
 
   const abrirEditarContato = (c: Contato, e?: React.MouseEvent) => {
@@ -254,6 +275,16 @@ export default function Contatos() {
             {grupoSelecionado && (
               <Button
                 size="sm"
+                onClick={abrirAdicionarVarios}
+                className="bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs h-9 px-4 font-medium shadow-sm gap-1.5"
+              >
+                <UsersRound className="w-4 h-4" />
+                Adicionar vários
+              </Button>
+            )}
+            {grupoSelecionado && (
+              <Button
+                size="sm"
                 onClick={() => setModalAdicionarOpen(true)}
                 className="bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs h-9 px-4 font-medium shadow-sm gap-1.5"
               >
@@ -277,6 +308,15 @@ export default function Contatos() {
             >
               <Plus className="w-4 h-4" />
               Novo Contato
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={abrirCriarGrupo}
+              className="text-xs h-9 border-[#0F766E]/40 text-[#0F766E] hover:bg-[#0F766E]/10 gap-1.5"
+            >
+              <FolderKanban className="w-4 h-4" />
+              Grupo
             </Button>
           </div>
         </div>
@@ -480,6 +520,25 @@ export default function Contatos() {
             onAdicionado={carregarGrupos}
           />
         )}
+
+        {/* Modal "+ Grupo" / marcação múltipla de membros */}
+        <ModalGrupoMembros
+          open={modalGrupoMembrosOpen}
+          onOpenChange={setModalGrupoMembrosOpen}
+          modo={modoGrupoMembros}
+          grupo={modoGrupoMembros === 'adicionar' ? grupoSelecionado : null}
+          idsMembros={
+            modoGrupoMembros === 'adicionar' ? grupoSelecionado?.itens_contatos || [] : []
+          }
+          onSalvo={(grupoId) => {
+            carregarGrupos()
+            if (modoGrupoMembros === 'adicionar') {
+              recarregarContatos()
+            } else if (grupoId) {
+              selecionarGrupo(grupoId)
+            }
+          }}
+        />
       </div>
     </div>
   )
