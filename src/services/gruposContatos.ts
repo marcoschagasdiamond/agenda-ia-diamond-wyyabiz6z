@@ -82,6 +82,27 @@ export async function removerContatoDoGrupo(grupoId: string, contatoId: string):
   })
 }
 
+/**
+ * Lista TODOS os grupos de contatos percorrendo TODAS as páginas no servidor
+ * (200 por página) — o seletor precisa oferecer todos os grupos criados, não
+ * só a primeira página. Filtro sempre server-side.
+ */
+export async function listarTodosGruposContatos(): Promise<Lista[]> {
+  const todos: Lista[] = []
+  let page = 1
+  for (;;) {
+    const res = await pb.collection('listas').getList<Lista>(page, 200, {
+      filter: filtroTipoContatos(),
+      sort: 'nome',
+      fields: 'id,nome,itens_contatos',
+    })
+    for (const item of res.items) todos.push(item)
+    if (page >= res.totalPages) break
+    page += 1
+  }
+  return todos
+}
+
 /** Grupos de contatos cujo nome casa com o termo (busca do seletor do modal). */
 export async function buscarGruposContatosPorNome(termo: string, perPage = 50): Promise<Lista[]> {
   const t = termo.trim()

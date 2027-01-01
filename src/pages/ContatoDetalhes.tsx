@@ -21,6 +21,7 @@ import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/com
 import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/hooks/use-toast'
 import { ModalEditarContato } from '@/components/contatos/ModalEditarContato'
+import { SecaoGruposContato } from '@/components/contatos/SecaoGruposContato'
 import PainelCamposPersonalizados from '@/components/campos/PainelCamposPersonalizados'
 
 export default function ContatoDetalhes() {
@@ -208,6 +209,9 @@ export default function ContatoDetalhes() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Grupos do Contato: marcar/desmarcar/criar fora do modal de edição */}
+      <SecaoGruposContato contatoId={contato.id} />
 
       {/* Campos Personalizados (categoria Pessoa e/ou Empresa) */}
       <PainelCamposPersonalizados categoria="pessoa" alvo={{ contato: contato.id }} />
