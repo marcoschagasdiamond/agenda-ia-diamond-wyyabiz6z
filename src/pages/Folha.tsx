@@ -60,6 +60,7 @@ import {
   Download,
   ExternalLink,
   X,
+  Pencil,
 } from 'lucide-react'
 import type { EventoCalendarioCategoria } from '@/types'
 import {
@@ -125,6 +126,10 @@ import {
   ModalExtraiaConversa,
   type SugestaoDemandaIA,
 } from '@/components/folha/ModalExtraiaConversa'
+import {
+  FormularioEdicaoAssunto,
+  type ValoresEdicaoAssunto,
+} from '@/components/folha/FormularioEdicaoAssunto'
 
 export interface ItemRascunhoAssunto {
   idTemp: string
@@ -312,6 +317,10 @@ export default function Folha() {
   const [loadingAdd, setLoadingAdd] = useState(false)
 
   const [loadingLancarId, setLoadingLancarId] = useState<string | null>(null)
+
+  // Edição de assunto persistido: id do folha_dia em edição (null = nenhum)
+  const [assuntoEmEdicaoId, setAssuntoEmEdicaoId] = useState<string | null>(null)
+  const [salvandoEdicao, setSalvandoEdicao] = useState(false)
 
   // Modal para Criar Demanda direta a partir de um assunto
   const [modalDemandaOpen, setModalDemandaOpen] = useState(false)
@@ -1047,6 +1056,74 @@ export default function Folha() {
     setAssuntos((prev) =>
       prev.map((item) => (item.idTemp === idTemp ? { ...item, [campo]: valor } : item)),
     )
+  }
+
+  // Abre o formulário de edição preenchido com os dados atuais do assunto persistido
+  const handleAbrirEdicaoAssunto = (item: FolhaDia) => {
+    setAssuntoEmEdicaoId(item.id)
+  }
+
+  // Salva a edição via updateFolhaDia (update — nunca cria lançamento novo).
+  // Anexos: os mantidos seguem o nome atual; os removidos vão em 'arquivos_assunto-'
+  // (modificador de exclusão do PocketBase); os novos entram como 'arquivos_assunto'.
+  const handleSalvarEdicaoAssunto = async (valores: ValoresEdicaoAssunto) => {
+    if (!assuntoEmEdicaoId || salvandoEdicao) return
+    setSalvandoEdicao(true)
+    try {
+      const origem = folhaItems.find((i) => i.id === assuntoEmEdicaoId)
+      const anexosAnteriores = origem?.arquivos_assunto ?? []
+      const removidos = anexosAnteriores.filter((a) => !valores.anexosExistentes.includes(a))
+
+      const projetoId = valores.projetoId !== 'none' ? valores.projetoId : ''
+      const negocioId = valores.negocioId !== 'none' ? valores.negocioId : ''
+      const contatoId = valores.contatoId !== 'none' ? valores.contatoId : ''
+      const fluxoId = valores.fluxo !== 'none' ? valores.fluxo : ''
+
+      const fd = new FormData()
+      fd.append('registro', valores.registro.trim())
+      if (valores.dataHora) {
+        fd.append('data_hora', valores.dataHora)
+        fd.append('data', valores.dataHora.split('T')[0])
+      }
+      fd.append('tipo_origem', valores.tipoOrigem)
+      fd.append('origem_ref', valores.origemRef.trim())
+      fd.append('fluxo', fluxoId)
+      fd.append('projeto', projetoId)
+      fd.append('negocio', negocioId)
+      fd.append('contato', contatoId)
+      fd.append('timeline', valores.timeline !== 'none' ? valores.timeline : '')
+
+      // Anexos mantidos ficam intactos no servidor; apenas os novos entram ('+')
+      // e os removidos são excluídos ('-') via modificadores do PocketBase.
+
+      // Anexos novos
+      for (const arquivo of valores.novosArquivos) {
+        fd.append('arquivos_assunto+', arquivo, arquivo.name)
+      }
+      // Anexos removidos pelo usuário no formulário
+      for (const nome of removidos) {
+        fd.append('arquivos_assunto-', nome)
+      }
+
+      await diamondApi.updateFolhaDia(assuntoEmEdicaoId, fd as unknown as Partial<FolhaDia>)
+
+      setAssuntoEmEdicaoId(null)
+      toast({
+        title: 'Assunto atualizado!',
+        description: 'As alterações foram salvas no assunto existente — nada foi duplicado.',
+      })
+      await carregarDados()
+    } catch (err) {
+      toast({
+        title: 'Erro ao salvar edição do assunto',
+        description: `${mensagemDeErro(err)}${
+          ehErroDeSessao(err) ? ' Sua sessão expirou — faça login novamente.' : ''
+        }`,
+        variant: 'destructive',
+      })
+    } finally {
+      setSalvandoEdicao(false)
+    }
   }
 
   // Handlers para criação rápida a partir dos seletores
@@ -3533,6 +3610,19 @@ export default function Folha() {
                             </Button>
                           )}
 
+                          {/* Botão Editar: abre o formulário de edição preenchido (mesma tela) */}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleAbrirEdicaoAssunto(item)}
+                            className="h-7 px-1.5 text-[11px] gap-1 text-[#5B6470] hover:text-[#0F766E]"
+                            title="Editar assunto"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">Editar</span>
+                          </Button>
+
                           <Button
                             type="button"
                             variant="ghost"
@@ -3614,6 +3704,22 @@ export default function Folha() {
                           </DropdownMenu>
                         </div>
                       </div>
+
+                      {/* Formulário de edição inline (mesma tela, preenchido) */}
+                      {assuntoEmEdicaoId === item.id && (
+                        <FormularioEdicaoAssunto
+                          assunto={item}
+                          opcoes={{
+                            projetos: opcoesProjetosVinculo,
+                            negocios: opcoesNegociosVinculo,
+                            fluxos: opcoesFluxosVinculo,
+                            timelines: opcoesTimelinesVinculo,
+                          }}
+                          salvando={salvandoEdicao}
+                          onSalvar={handleSalvarEdicaoAssunto}
+                          onCancelar={() => setAssuntoEmEdicaoId(null)}
+                        />
+                      )}
 
                       {/* Data e Hora do Assunto + Badges de Status */}
                       <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
