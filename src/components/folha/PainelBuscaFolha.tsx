@@ -30,6 +30,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { TeseSemente } from '@/types'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { CampoVinculoBusca } from './CampoVinculoBusca'
 import { AbaCofreTeses } from './AbaCofreTeses'
 
@@ -49,7 +51,8 @@ export interface FolhaFiltrosState {
   fluxoId: string
   projetoId: string
   contatoId: string
-  grupoContatoId: string
+  /** Grupos de contatos selecionados (multi-select). Vazio = todos os grupos. */
+  gruposContatoIds: string[]
   timeline: string
   estadoDemanda: EstadoDemandaFiltro
   estadoFluxo: EstadoFluxoFiltro
@@ -66,7 +69,7 @@ export const FILTROS_PADRAO: FolhaFiltrosState = {
   fluxoId: 'todos',
   projetoId: 'todos',
   contatoId: 'todos',
-  grupoContatoId: 'todos',
+  gruposContatoIds: [],
   timeline: 'todos',
   estadoDemanda: 'todos',
   estadoFluxo: 'todos',
@@ -103,6 +106,18 @@ interface PainelBuscaFolhaProps {
   /** Opções distintas existentes nas sementes (para os selects do cofre). */
   parceirosDisponiveis?: string[]
   negociosDisponiveis?: string[]
+}
+
+/**
+ * Tolerante ao formato antigo do filtro de grupo (string única `grupoContatoId`
+ * salva antes da 0.0.177): converte para o array novo. 'todos'/vazio → [].
+ */
+export function normalizarGruposContatoIds(valor: unknown): string[] {
+  if (Array.isArray(valor)) {
+    return valor.filter((v): v is string => typeof v === 'string' && v && v !== 'todos')
+  }
+  if (typeof valor === 'string' && valor && valor !== 'todos') return [valor]
+  return []
 }
 
 export const PainelBuscaFolha: React.FC<PainelBuscaFolhaProps> = ({
@@ -147,6 +162,15 @@ export const PainelBuscaFolha: React.FC<PainelBuscaFolhaProps> = ({
     })
   }
 
+  const gruposSelecionados = normalizarGruposContatoIds(filtros.gruposContatoIds)
+
+  const alternarGrupo = (grupoId: string) => {
+    const prox = gruposSelecionados.includes(grupoId)
+      ? gruposSelecionados.filter((id) => id !== grupoId)
+      : [...gruposSelecionados, grupoId]
+    atualizar('gruposContatoIds', prox)
+  }
+
   const filtrosAtivosCount = [
     filtros.busca.trim().length > 0,
     filtros.periodo !== 'todos',
@@ -154,7 +178,7 @@ export const PainelBuscaFolha: React.FC<PainelBuscaFolhaProps> = ({
     filtros.fluxoId !== 'todos',
     filtros.projetoId !== 'todos',
     filtros.contatoId !== 'todos',
-    filtros.grupoContatoId !== 'todos',
+    gruposSelecionados.length > 0,
     filtros.timeline !== 'todos',
     filtros.estadoDemanda !== 'todos',
     filtros.estadoFluxo !== 'todos',
@@ -415,28 +439,78 @@ export const PainelBuscaFolha: React.FC<PainelBuscaFolhaProps> = ({
               />
             </div>
 
-            {/* Vínculo: Grupo de Contatos */}
-            <div>
-              <label className="text-[11px] font-semibold text-[#5B6470] block mb-1">
-                Vínculo: Grupo de Contatos
-              </label>
-              <Select
-                value={filtros.grupoContatoId}
-                onValueChange={(v) => atualizar('grupoContatoId', v)}
-              >
-                <SelectTrigger className="text-xs h-8 bg-white border-[#E5E1D8]">
-                  <SelectValue placeholder="Todos os grupos" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="todos">Todos os grupos</SelectItem>
-                  {gruposContatos.map((g) => (
-                    <SelectItem key={g.id} value={g.id}>
-                      {g.nome}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {/* Vínculo: Grupos de Contatos (multi-select: união entre grupos) */}
+            <fieldset>
+              <legend className="text-[11px] font-semibold text-[#5B6470] block mb-1">
+                Vínculo: Grupos de Contatos
+              </legend>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full justify-between text-xs h-8 font-normal bg-white border-[#E5E1D8]"
+                  >
+                    <span
+                      className={
+                        gruposSelecionados.length > 0 ? 'text-[#1A1D21]' : 'text-[#5B6470]'
+                      }
+                    >
+                      {gruposSelecionados.length === 0
+                        ? 'Todos os grupos'
+                        : gruposSelecionados.length === 1
+                          ? (gruposContatos.find((g) => g.id === gruposSelecionados[0])?.nome ??
+                            '1 grupo')
+                          : `${gruposSelecionados.length} grupos`}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-64 p-0" align="start">
+                  <p className="px-3 pt-2 pb-1 text-[10px] text-[#5B6470]">
+                    Marque um ou mais grupos (mostra assuntos de qualquer um deles)
+                  </p>
+                  <div
+                    role="group"
+                    aria-label="Escolher grupos de contatos"
+                    className="max-h-56 overflow-y-auto pb-1"
+                  >
+                    {gruposContatos.map((g) => {
+                      const marcado = gruposSelecionados.includes(g.id)
+                      return (
+                        <label
+                          key={g.id}
+                          className="flex items-center gap-2 px-3 py-1.5 text-xs cursor-pointer hover:bg-[#F4F2EE]"
+                        >
+                          <Checkbox
+                            checked={marcado}
+                            onCheckedChange={() => alternarGrupo(g.id)}
+                            aria-label={`Filtrar pelo grupo ${g.nome}`}
+                          />
+                          <span>{g.nome}</span>
+                        </label>
+                      )
+                    })}
+                    {gruposContatos.length === 0 && (
+                      <p className="px-3 py-2 text-[11px] text-[#5B6470]">Nenhum grupo criado.</p>
+                    )}
+                  </div>
+                  {gruposSelecionados.length > 0 && (
+                    <div className="border-t border-[#E5E1D8] p-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="w-full text-xs h-7 text-[#5B6470]"
+                        onClick={() => atualizar('gruposContatoIds', [])}
+                      >
+                        Limpar seleção (Todos os grupos)
+                      </Button>
+                    </div>
+                  )}
+                </PopoverContent>
+              </Popover>
+            </fieldset>
 
             {/* Vínculo: Timeline */}
             <div>
