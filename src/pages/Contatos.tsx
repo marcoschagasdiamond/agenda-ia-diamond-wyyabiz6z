@@ -19,6 +19,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useToast } from '@/hooks/use-toast'
 import { ModalImportarContatos } from '@/components/contatos/ModalImportarContatos'
 import { ModalEditarContato } from '@/components/contatos/ModalEditarContato'
@@ -71,6 +72,10 @@ export default function Contatos() {
   // Modal Adicionar contatos ao grupo selecionado
   const [modalAdicionarOpen, setModalAdicionarOpen] = useState(false)
   const [removendoId, setRemovendoId] = useState<string | null>(null)
+
+  // Em telas pequenas (< lg) o painel de grupos abre em sheet/drawer — a coluna
+  // fixa some (hidden lg:block) e sem isso não haveria como acessar os grupos.
+  const [sheetGruposOpen, setSheetGruposOpen] = useState(false)
 
   const carregarGrupos = async () => {
     try {
@@ -156,6 +161,12 @@ export default function Contatos() {
     setPagina(1)
   }
 
+  /** Seleciona o grupo a partir do sheet mobile e fecha o drawer. */
+  const selecionarGrupoNoSheet = (id: string) => {
+    selecionarGrupo(id)
+    setSheetGruposOpen(false)
+  }
+
   const removerDoGrupo = async (ct: Contato, e?: React.MouseEvent) => {
     if (e) e.stopPropagation()
     if (!grupoSelecionadoId || !grupoSelecionado) return
@@ -182,6 +193,38 @@ export default function Contatos() {
           onGruposMudaram={carregarGrupos}
         />
       </div>
+
+      {/* Botão de grupos — apenas fora de lg (o painel fixo assume em lg+) */}
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => setSheetGruposOpen(true)}
+        aria-label="Abrir grupos de contatos"
+        className="lg:hidden fixed bottom-4 right-4 z-40 h-11 px-4 rounded-full bg-white border-[#E5E1D8] shadow-md gap-1.5 text-xs font-medium"
+      >
+        <FolderKanban className="w-4 h-4 text-[#0F766E]" />
+        Grupos
+        {grupoSelecionado && (
+          <Badge className="bg-[#0F766E] text-white border-none text-[10px] px-1.5">
+            {grupos.find((g) => g.id === grupoSelecionadoId)?.nome}
+          </Badge>
+        )}
+      </Button>
+
+      {/* Sheet mobile: mesmo painel, mesmas ações (criar/renomear/excluir/selecionar) */}
+      <Sheet open={sheetGruposOpen} onOpenChange={setSheetGruposOpen}>
+        <SheetContent side="left" className="w-72 p-0">
+          <SheetHeader className="sr-only">
+            <SheetTitle>Grupos de contatos</SheetTitle>
+          </SheetHeader>
+          <PainelGruposContatos
+            grupos={grupos}
+            selecionadoId={grupoSelecionadoId}
+            onSelecionar={selecionarGrupoNoSheet}
+            onGruposMudaram={carregarGrupos}
+          />
+        </SheetContent>
+      </Sheet>
 
       <div className="flex-1 min-w-0 space-y-6">
         {/* Top Header */}
