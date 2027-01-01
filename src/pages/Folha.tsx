@@ -3203,7 +3203,7 @@ export default function Folha() {
                   <div
                     key={item.id}
                     id={`assunto-${item.id}`}
-                    className={`p-4 rounded-xl border transition-all shadow-2xs flex flex-col justify-between space-y-3 ${
+                    className={`p-4 rounded-xl border transition-all shadow-2xs flex flex-col justify-between space-y-3 overflow-hidden ${
                       isDestaque
                         ? 'bg-emerald-50/70 border-emerald-500 ring-2 ring-emerald-500/50 shadow-md'
                         : 'bg-white border-[#E5E1D8] hover:border-emerald-500/40'
@@ -3211,8 +3211,8 @@ export default function Folha() {
                   >
                     <div>
                       {/* Header do card com numeração, tese seletora e reativar */}
-                      <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-[#E5E1D8]/60">
-                        <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2 pb-2 border-b border-[#E5E1D8]/60">
+                        <div className="flex items-center gap-2 min-w-0">
                           <span className="flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
                             {numeroDisplay}
                           </span>
@@ -3538,7 +3538,7 @@ export default function Folha() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1">
+                        <div className="flex flex-wrap items-center justify-end gap-1 ml-auto">
                           {/* Botão Fixar / Desafixar */}
                           <Button
                             type="button"
@@ -3623,29 +3623,6 @@ export default function Folha() {
                             <span className="hidden sm:inline">Editar</span>
                           </Button>
 
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={idx === 0}
-                            onClick={() => handleReordenarPersistido(idx, 'cima')}
-                            className="h-6 w-6 p-0 text-[#5B6470] hover:text-[#1A1D21]"
-                            title="Subir ordem"
-                          >
-                            <ArrowUp className="w-3 h-3" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            disabled={idx === itensFiltrados.length - 1}
-                            onClick={() => handleReordenarPersistido(idx, 'baixo')}
-                            className="h-6 w-6 p-0 text-[#5B6470] hover:text-[#1A1D21]"
-                            title="Descer ordem"
-                          >
-                            <ArrowDown className="w-3 h-3" />
-                          </Button>
-
                           {/* Menu de 3 pontinhos com ação 'Arquivar como Semente' */}
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -3691,6 +3668,23 @@ export default function Folha() {
                               >
                                 <Archive className="w-3.5 h-3.5 text-[#5B6470]" />
                                 <span>{isArquivado ? 'Desarquivar' : 'Arquivar comum'}</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                disabled={idx === 0}
+                                onClick={() => handleReordenarPersistido(idx, 'cima')}
+                                className="cursor-pointer gap-2"
+                              >
+                                <ArrowUp className="w-3.5 h-3.5 text-[#5B6470]" />
+                                <span>Subir ordem</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                disabled={idx === itensFiltrados.length - 1}
+                                onClick={() => handleReordenarPersistido(idx, 'baixo')}
+                                className="cursor-pointer gap-2"
+                              >
+                                <ArrowDown className="w-3.5 h-3.5 text-[#5B6470]" />
+                                <span>Descer ordem</span>
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
