@@ -1,0 +1,152 @@
+// Grupos de contatos: CRUD na coleção 'listas' (tipo 'contatos') e busca
+// paginada de contatos no servidor — a base tem milhares de registros (~3900),
+// nenhuma função aqui carrega a lista inteira de uma vez.
+import pb from '@/lib/pocketbase/client'
+import type { Contato, Lista } from '@/types'
+
+const TIPO_CONTATOS = 'contatos'
+const PER_PAGE_CONTATOS = 24
+
+function filtroTipoContatos() {
+  return `tipo = "${TIPO_CONTATOS}"`
+}
+
+/**
+ * Lista TODOS os grupos de contatos (coleção 'listas', tipo 'contatos').
+ * O volume de grupos é pequeno (dezenas), diferente da base de contatos —
+ * por isso aqui o limite é alto, mas ainda paginado no servidor.
+ */
+export async function listarGruposContatos(perPage = 200): Promise<Lista[]> {
+  const res = await pb.collection('listas').getList<Lista>(1, perPage, {
+    filter: filtroTipoContatos(),
+    sort: 'nome',
+  })
+  return res.items
+}
+
+/** Cria um grupo de contatos com o nome informado. */
+export async function criarGrupoContatos(nome: string): Promise<Lista> {
+  return pb.collection('listas').create<Lista>({
+    nome: nome.trim(),
+    tipo: TIPO_CONTATOS,
+    compartilhada_com: 'interno',
+    itens_contatos: [],
+  })
+}
+
+/** Renomeia o grupo (não altera os contatos vinculados). */
+export async function renomearGrupoContatos(id: string, nome: string): Promise<void> {
+  await pb.collection('listas').update<Lista>(id, { nome: nome.trim() })
+}
+
+/**
+ * Exclui o grupo. Os contatos NÃO são apagados: o vínculo mora no registro do
+ * grupo, que some com ele — os contatos continuam na base.
+ */
+export async function excluirGrupoContatos(id: string): Promise<void> {
+  await pb.collection('listas').delete(id)
+}
+
+/**
+ * Adiciona contatos a um grupo SEM carregar a base inteira: lê apenas o array
+ * atual de itens do grupo (getOne), junta os novos ids e faz PATCH.
+ */
+export async function adicionarContatosAoGrupo(
+  grupoId: string,
+  contatosIds: string[],
+): Promise<void> {
+  if (contatosIds.length === 0) return
+  const rec = await pb.collection('listas').getOne<Lista>(grupoId, {
+    fields: 'id,itens_contatos',
+  })
+  const atuais = rec.itens_contatos || []
+  const novos = contatosIds.filter((id) => !atuais.includes(id))
+  if (novos.length === 0) return
+  await pb.collection('listas').update<Lista>(grupoId, {
+    itens_contatos: [...atuais, ...novos],
+  })
+}
+
+/**
+ * Remove um contato do grupo SEM carregar a base inteira: lê apenas o array
+ * atual de itens do grupo (getOne), tira o id e faz PATCH.
+ */
+export async function removerContatoDoGrupo(grupoId: string, contatoId: string): Promise<void> {
+  const rec = await pb.collection('listas').getOne<Lista>(grupoId, {
+    fields: 'id,itens_contatos',
+  })
+  const atuais = rec.itens_contatos || []
+  if (!atuais.includes(contatoId)) return
+  await pb.collection('listas').update<Lista>(grupoId, {
+    itens_contatos: atuais.filter((id) => id !== contatoId),
+  })
+}
+
+function escaparFiltro(texto: string) {
+  return texto.replace(/"/g, '\\"')
+}
+
+export type ContatoResumo = Omit<Contato, 'expand'> & { expand?: Contato['expand'] }
+
+export interface ResultadoContatosPaginado {
+  itens: ContatoResumo[]
+  totalPaginas: number
+  total: number
+}
+
+/**
+ * Busca paginada de contatos no servidor (nunca a base inteira). Casa por
+ * nome, empresa, e-mail ou telefone. Sem termo, devolve a primeira página em
+ * ordem alfabética.
+ */
+export async function buscarContatosPaginado(
+  busca: string,
+  page = 1,
+  perPage = PER_PAGE_CONTATOS,
+): Promise<ResultadoContatosPaginado> {
+  const termo = busca.trim()
+  const filtro = termo
+    ? `(nome ~ "${escaparFiltro(termo)}" || empresa ~ "${escaparFiltro(termo)}" || email ~ "${escaparFiltro(termo)}" || telefone ~ "${escaparFiltro(termo)}")`
+    : ''
+  const res = await pb.collection('contatos').getList<ContatoResumo>(page, perPage, {
+    filter: filtro,
+    sort: 'nome',
+    fields: 'id,nome,telefone,email,empresa,origem',
+  })
+  return {
+    itens: res.items,
+    totalPaginas: res.totalPages,
+    total: res.totalItems,
+  }
+}
+
+/**
+ * Página de contatos de UM grupo, no servidor: filtro pela relação inversa
+ * `listas_via_itens_contatos.id = <grupoId>`, combinado com o termo de busca.
+ * Nunca carrega o grupo inteiro de uma vez.
+ */
+export async function buscarContatosDoGrupoPaginado(
+  grupoId: string,
+  busca: string,
+  page = 1,
+  perPage = PER_PAGE_CONTATOS,
+): Promise<ResultadoContatosPaginado> {
+  const partes = [`listas_via_itens_contatos.id = "${grupoId}"`]
+  const termo = busca.trim()
+  if (termo) {
+    const esc = escaparFiltro(termo)
+    partes.push(
+      `(nome ~ "${esc}" || empresa ~ "${esc}" || email ~ "${esc}" || telefone ~ "${esc}")`,
+    )
+  }
+  const res = await pb.collection('contatos').getList<ContatoResumo>(page, perPage, {
+    filter: partes.join(' && '),
+    sort: 'nome',
+    fields: 'id,nome,telefone,email,empresa,origem',
+  })
+  return {
+    itens: res.items,
+    totalPaginas: res.totalPages,
+    total: res.totalItems,
+  }
+}
