@@ -30,6 +30,7 @@ import {
   ModalGrupoMembros,
   type ModoModalGrupoMembros,
 } from '@/components/contatos/ModalGrupoMembros'
+import { useNavegacao } from '@/contexts/NavegacaoContext'
 import { listarGruposContatos, removerContatoDoGrupo } from '@/services/gruposContatos'
 import { listarContatosDaPagina } from '@/services/buscaContatosParaGrupo'
 import { diamondApi } from '@/services/diamondApi'
@@ -39,6 +40,7 @@ const PER_PAGE = 24
 export default function Contatos() {
   const navigate = useNavigate()
   const { toast } = useToast()
+  const { modalNovoContatoPendente, setModalNovoContatoPendente } = useNavegacao()
 
   // Paginação server-side da listagem principal — a base tem milhares de
   // registros e NUNCA é carregada de uma vez.
@@ -151,7 +153,16 @@ export default function Contatos() {
     setContatoEditando(null)
     setModalModo('criar')
     setModalOpen(true)
+    // Coluna contextual já consumiu o pedido de "+ Novo" — reseta.
+    setModalNovoContatoPendente(false)
   }
+
+  // "+ Novo" da coluna contextual de contatos: abre o modal de criação NA
+  // MESMA tela (nunca navegar para /contatos/:id).
+  useEffect(() => {
+    if (modalNovoContatoPendente) abrirCriarContato()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modalNovoContatoPendente])
 
   /** "+ Grupo" no topo: cria grupo e marca vários membros de uma vez. */
   const abrirCriarGrupo = () => {
@@ -221,7 +232,7 @@ export default function Contatos() {
         size="sm"
         onClick={() => setSheetGruposOpen(true)}
         aria-label="Abrir grupos de contatos"
-        className="lg:hidden fixed bottom-4 right-4 z-40 h-11 px-4 rounded-full bg-white border-[#E5E1D8] shadow-md gap-1.5 text-xs font-medium"
+        className="lg:hidden fixed bottom-4 right-4 z-50 h-11 px-4 rounded-full bg-white border-[#E5E1D8] shadow-md gap-1.5 text-xs font-medium"
       >
         <FolderKanban className="w-4 h-4 text-[#0F766E]" />
         Grupos
@@ -249,7 +260,7 @@ export default function Contatos() {
 
       <div className="flex-1 min-w-0 space-y-6">
         {/* Top Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-[#E5E1D8] shadow-xs">
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl border border-[#E5E1D8] shadow-xs">
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl md:text-2xl font-bold tracking-tight text-[#1A1D21]">
@@ -271,7 +282,7 @@ export default function Contatos() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {grupoSelecionado && (
               <Button
                 size="sm"

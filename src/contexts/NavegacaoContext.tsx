@@ -65,6 +65,11 @@ interface NavegacaoContextData {
   modalNovaFamiliaColunaId: string | undefined
   setModalNovaFamiliaColunaId: (colunaId: string | undefined) => void
 
+  // "+ Novo" da coluna contextual de Contatos: abre o modal de criação de
+  // contato NA PRÓPRIA /contatos (nunca navegar para /contatos/:id).
+  modalNovoContatoPendente: boolean
+  setModalNovoContatoPendente: (abrir: boolean) => void
+
   // Dados globais para as outras colunas contextuais
   projetos: Projeto[]
   contatos: Contato[]
@@ -125,6 +130,7 @@ export const NavegacaoProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [modalNovaFamiliaColunaId, setModalNovaFamiliaColunaId] = useState<string | undefined>(
     undefined,
   )
+  const [modalNovoContatoPendente, setModalNovoContatoPendente] = useState(false)
 
   // Dados para outras segundas colunas
   const [projetos, setProjetos] = useState<Projeto[]>([])
@@ -330,6 +336,8 @@ export const NavegacaoProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setModalNovaFamiliaOpen,
         modalNovaFamiliaColunaId,
         setModalNovaFamiliaColunaId,
+        modalNovoContatoPendente,
+        setModalNovoContatoPendente,
 
         projetos,
         contatos,

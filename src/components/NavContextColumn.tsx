@@ -91,6 +91,7 @@ export default function NavContextColumn({ onCloseMobile }: NavContextColumnProp
     setModalNovaFamiliaOpen,
     setModalNovoCardOpen,
     setModalNovoCardChave,
+    setModalNovoContatoPendente,
     projetos,
     contatos,
     pastas,
@@ -1050,7 +1051,9 @@ export default function NavContextColumn({ onCloseMobile }: NavContextColumnProp
           </div>
           <Button
             size="sm"
-            onClick={() => irPara('/contatos')}
+            // "+ Novo" de contatos abre o modal de criação NA página /contatos
+            // (nunca navegar — o usuário reclama que "entra em outra tela").
+            onClick={() => setModalNovoContatoPendente(true)}
             className="bg-[#0F766E] hover:bg-[#0D5C56] text-white text-xs h-7 px-2.5 font-medium shadow-2xs"
           >
             <Plus className="w-3.5 h-3.5 mr-1" />

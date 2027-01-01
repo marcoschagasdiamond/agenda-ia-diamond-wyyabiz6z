@@ -1,8 +1,9 @@
 // Seção "Grupos" da página do contato (/contatos/:id), FORA do modal de
-// edição: mostra os grupos atuais do contato como badges, permite
-// marcar/desmarcar (com busca filtrada) e criar grupo novo ali mesmo —
-// gravando NA HORA via salvarGruposDoContato (read-modify-write de
-// itens_contatos, nunca escrita direta).
+// edição: mostra os grupos atuais do contato como badges (SEMPRE visíveis,
+// mesmo com busca digitada), campo de busca com filtro SERVER-SIDE paginado
+// (sem busca não há lista de todos os grupos — poucos resultados apenas) e
+// criação de grupo novo ali mesmo — gravando NA HORA via salvarGruposDoContato
+// (read-modify-write de itens_contatos, nunca escrita direta).
 import { useEffect, useId, useState } from 'react'
 import { Check, Loader2, Plus, Search, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,17 +11,24 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
+import pb from '@/lib/pocketbase/client'
 import type { Lista } from '@/types'
 import {
+  buscarGruposContatosPorNome,
   criarGrupoContatos,
   gruposDoContato,
-  listarTodosGruposContatos,
+  listarGruposContatos,
   salvarGruposDoContato,
 } from '@/services/gruposContatos'
 
 interface SecaoGruposContatoProps {
   contatoId: string
 }
+
+const RESULTADOS_POR_BUSCA = 50
+// Primeira página com a busca vazia: poucos resultados, nunca "todos de uma
+// vez" — para ver o resto, o usuário digita e o servidor filtra.
+const PRIMEIRA_PAGINA = 8
 
 function normalizar(texto: string) {
   return texto.trim().toLowerCase()
@@ -31,12 +39,21 @@ export function SecaoGruposContato({ contatoId }: SecaoGruposContatoProps) {
   const rotuloId = useId()
   const listaId = useId()
 
-  const [grupos, setGrupos] = useState<Lista[]>([])
+  // Grupos atuais do contato (ids) — viram badges SEMPRE visíveis.
   const [marcados, setMarcados] = useState<string[]>([])
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
+
   const [busca, setBusca] = useState('')
   const [buscaDebounced, setBuscaDebounced] = useState('')
+  // Página atual do resultado da busca server-side (paginada): até 50 com
+  // termo, poucos com a busca vazia — nunca "todos de uma vez".
+  const [grupos, setGrupos] = useState<Lista[]>([])
+  const [buscando, setBuscando] = useState(false)
+  const [buscaErro, setBuscaErro] = useState(false)
+  // Nomes dos grupos marcados que não vieram na página atual (badge com nome
+  // real em vez do genérico "Grupo").
+  const [nomesExtra, setNomesExtra] = useState<Record<string, string>>({})
   const [salvandoId, setSalvandoId] = useState<string | null>(null)
   const [criando, setCriando] = useState(false)
 
@@ -46,16 +63,35 @@ export function SecaoGruposContato({ contatoId }: SecaoGruposContatoProps) {
     return () => clearTimeout(t)
   }, [busca])
 
+  // Busca SEMPRE no servidor: com termo, filtra por nome; sem termo, apenas a
+  // primeira página (limitada, nunca "todos").
+  useEffect(() => {
+    let vigente = true
+    setBuscando(true)
+    setBuscaErro(false)
+    const pedido = buscaDebounced
+      ? buscarGruposContatosPorNome(buscaDebounced, RESULTADOS_POR_BUSCA)
+      : listarGruposContatos(PRIMEIRA_PAGINA)
+    pedido
+      .then((res) => {
+        if (vigente) setGrupos(res)
+      })
+      .catch(() => {
+        if (vigente) setBuscaErro(true)
+      })
+      .finally(() => {
+        if (vigente) setBuscando(false)
+      })
+    return () => {
+      vigente = false
+    }
+  }, [buscaDebounced])
+
   const recarregar = async () => {
     setCarregando(true)
     setErro(false)
     try {
-      const [todos, atuais] = await Promise.all([
-        listarTodosGruposContatos(),
-        gruposDoContato(contatoId),
-      ])
-      setGrupos(todos)
-      setMarcados(atuais)
+      setMarcados(await gruposDoContato(contatoId))
     } catch {
       setErro(true)
     } finally {
@@ -79,7 +115,7 @@ export function SecaoGruposContato({ contatoId }: SecaoGruposContatoProps) {
     setSalvandoId(grupoId)
     try {
       await salvarGruposDoContato(novos, antes, contatoId)
-      const nome = grupos.find((g) => g.id === grupoId)?.nome || 'grupo'
+      const nome = grupos.find((g) => g.id === grupoId)?.nome || nomesExtra[grupoId] || 'grupo'
       toast({
         title: novos.includes(grupoId)
           ? `Contato adicionado ao grupo ${nome}.`
@@ -105,7 +141,6 @@ export function SecaoGruposContato({ contatoId }: SecaoGruposContatoProps) {
     setCriando(true)
     try {
       const novo = await criarGrupoContatos(nome)
-      setGrupos((atual) => (atual.some((g) => g.id === novo.id) ? atual : [...atual, novo]))
       const novos = [...marcados, novo.id]
       setMarcados(novos)
       await salvarGruposDoContato(novos, marcados, contatoId)
@@ -125,11 +160,37 @@ export function SecaoGruposContato({ contatoId }: SecaoGruposContatoProps) {
   }
 
   const mapaGrupos = new Map(grupos.map((g) => [g.id, g]))
-  // Grupos atuais SEMPRE visíveis como badges (não dependem da busca)
-  const atuais = marcados.map((id) => mapaGrupos.get(id) || { id, nome: 'Grupo' })
+  // Grupos atuais SEMPRE visíveis como badges (não dependem da busca): nome
+  // real da página carregada, do cache de nomes ou getOne individual.
+  const atuais = marcados.map(
+    (id) =>
+      mapaGrupos.get(id) || (nomesExtra[id] ? { id, nome: nomesExtra[id] } : { id, nome: 'Grupo' }),
+  )
 
-  const termo = normalizar(buscaDebounced)
-  const opcoesFiltradas = termo ? grupos.filter((g) => normalizar(g.nome).includes(termo)) : grupos
+  // Resolve o nome dos marcados que não estão na página carregada (getOne,
+  // apenas os que faltam — nunca a coleção inteira).
+  useEffect(() => {
+    const faltando = marcados.filter((id) => !mapaGrupos.has(id) && nomesExtra[id] === undefined)
+    if (faltando.length === 0) return
+    let vigente = true
+    Promise.all(
+      faltando.map((id) =>
+        pb
+          .collection('listas')
+          .getOne<Lista>(id, { fields: 'id,nome' })
+          .then((g) => [id, g.nome] as const)
+          .catch(() => [id, 'Grupo'] as const),
+      ),
+    ).then((pares) => {
+      if (vigente) setNomesExtra((atual) => ({ ...atual, ...Object.fromEntries(pares) }))
+    })
+    return () => {
+      vigente = false
+    }
+    // mapaGrupos/nomesExtra derivados — marcados é o gatilho real.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marcados])
+
   const nomeExatoJaExiste = grupos.some((g) => normalizar(g.nome) === normalizar(busca))
 
   return (
@@ -163,7 +224,7 @@ export function SecaoGruposContato({ contatoId }: SecaoGruposContatoProps) {
             <div className="flex flex-wrap gap-1.5" aria-live="polite">
               {atuais.length === 0 ? (
                 <p className="text-xs text-[#5B6470]">
-                  Este contato não pertence a nenhum grupo ainda. Marque abaixo ou crie um novo.
+                  Este contato não pertence a nenhum grupo ainda. Busque abaixo ou crie um novo.
                 </p>
               ) : (
                 atuais.map((g) => (
@@ -193,7 +254,7 @@ export function SecaoGruposContato({ contatoId }: SecaoGruposContatoProps) {
                 id={rotuloId}
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
-                placeholder="Buscar grupo ou criar novo…"
+                placeholder="Buscar grupo para vincular…"
                 autoComplete="off"
                 className="pl-9 text-xs h-9 border-[#E5E1D8]"
                 aria-describedby={listaId}
@@ -201,20 +262,30 @@ export function SecaoGruposContato({ contatoId }: SecaoGruposContatoProps) {
               />
             </div>
 
-            {/* Opções: marcar/desmarcar grava na hora */}
+            {/* Opções: só a página atual da busca no servidor (nunca todos de uma vez) */}
             <div
               id={listaId}
               role="listbox"
-              aria-label="Grupos de contatos disponíveis"
+              aria-label="Grupos de contatos correspondentes à busca"
               aria-multiselectable
               className="max-h-44 overflow-y-auto rounded-lg border border-[#E5E1D8] divide-y divide-[#E5E1D8]/60 bg-white"
             >
-              {opcoesFiltradas.length === 0 ? (
+              {buscando ? (
+                <div className="flex items-center gap-2 p-3 text-xs text-[#5B6470]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Buscando grupos…
+                </div>
+              ) : buscaErro ? (
+                <div className="p-3 text-xs text-red-600">
+                  Erro ao buscar os grupos. Digite novamente para tentar de novo.
+                </div>
+              ) : grupos.length === 0 ? (
                 <p className="p-3 text-xs text-[#5B6470]">
-                  Nenhum grupo encontrado{busca ? ' para a busca' : ''}. Crie um novo abaixo.
+                  {buscaDebounced
+                    ? 'Nenhum grupo encontrado para a busca. Crie um novo abaixo.'
+                    : 'Nenhum grupo ainda. Digite um nome para criar o primeiro.'}
                 </p>
               ) : (
-                opcoesFiltradas.map((g) => {
+                grupos.map((g) => {
                   const marcado = marcados.includes(g.id)
                   return (
                     <button

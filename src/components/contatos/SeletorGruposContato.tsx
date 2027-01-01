@@ -1,9 +1,9 @@
-// Seletor de grupos de contatos para o formulário de contato — carrega TODOS
-// os grupos (paginação server-side), busca com filtro, multi-seleção com
-// badges de escolhidos SEMPRE visíveis (mesmo fora do resultado da busca) e
-// criação de grupo novo ali mesmo. Membros entram na coleção 'listas'
-// (itens_contatos) só ao SALVAR o contato, via salvarGruposDoContato
-// (read-modify-write).
+// Seletor de grupos de contatos para o formulário de contato — busca com
+// filtro server-side (paginação), multi-seleção com badges APENAS dos grupos
+// escolhidos (mais os já vinculados ao contato) e criação de grupo novo ali
+// mesmo. Com a busca vazia NÃO há lista de grupos: só o campo de busca e o
+// botão de criar. Vínculos gravam ao salvar via salvarGruposDoContato
+// (read-modify-write de itens_contatos — nunca escrita direta).
 import { useEffect, useId, useState } from 'react'
 import { Check, Loader2, Plus, Search, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,7 +11,12 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/hooks/use-toast'
 import type { Lista } from '@/types'
-import { listarTodosGruposContatos, criarGrupoContatos } from '@/services/gruposContatos'
+import pb from '@/lib/pocketbase/client'
+import {
+  buscarGruposContatosPorNome,
+  criarGrupoContatos,
+  listarGruposContatos,
+} from '@/services/gruposContatos'
 
 interface SeletorGruposContatoProps {
   disabled?: boolean
@@ -19,6 +24,11 @@ interface SeletorGruposContatoProps {
   valor: string[]
   onChange: (ids: string[]) => void
 }
+
+const RESULTADOS_POR_BUSCA = 50
+// Primeira página com a busca vazia: poucos resultados, nunca "todos de uma
+// vez" — para ver o resto, o usuário digita e o servidor filtra.
+const PRIMEIRA_PAGINA = 8
 
 function normalizar(texto: string) {
   return texto.trim().toLowerCase()
@@ -31,11 +41,15 @@ export function SeletorGruposContato({ disabled, valor, onChange }: SeletorGrupo
 
   const [busca, setBusca] = useState('')
   const [buscaDebounced, setBuscaDebounced] = useState('')
-  // TODOS os grupos, carregados com paginação no servidor (200/pág.)
+  // Resultado da busca server-side (paginada): até 50 com termo digitado,
+  // poucos (PRIMEIRA_PAGINA) com a busca vazia — nunca "todos de uma vez".
   const [grupos, setGrupos] = useState<Lista[]>([])
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState(false)
   const [criando, setCriando] = useState(false)
+  // Nomes dos grupos marcados que não vieram na página atual (badge com nome
+  // real em vez do genérico "Grupo").
+  const [nomesExtra, setNomesExtra] = useState<Record<string, string>>({})
 
   // Debounce da busca (350ms, padrão do app)
   useEffect(() => {
@@ -43,12 +57,16 @@ export function SeletorGruposContato({ disabled, valor, onChange }: SeletorGrupo
     return () => clearTimeout(t)
   }, [busca])
 
-  // Carrega TODOS os grupos uma vez (todas as páginas, no servidor)
+  // Busca SEMPRE no servidor: com termo, filtra por nome; sem termo, carrega
+  // apenas a primeira página (limitado, nunca "todos").
   useEffect(() => {
     let vigente = true
     setCarregando(true)
     setErro(false)
-    listarTodosGruposContatos()
+    const pedido = buscaDebounced
+      ? buscarGruposContatosPorNome(buscaDebounced, RESULTADOS_POR_BUSCA)
+      : listarGruposContatos(PRIMEIRA_PAGINA)
+    pedido
       .then((res) => {
         if (vigente) setGrupos(res)
       })
@@ -61,7 +79,7 @@ export function SeletorGruposContato({ disabled, valor, onChange }: SeletorGrupo
     return () => {
       vigente = false
     }
-  }, [])
+  }, [buscaDebounced])
 
   const alternar = (id: string) => {
     if (disabled) return
@@ -76,8 +94,6 @@ export function SeletorGruposContato({ disabled, valor, onChange }: SeletorGrupo
       const novo = await criarGrupoContatos(nome)
       // Já entra marcado para o contato (grava ao salvar o formulário)
       if (!valor.includes(novo.id)) onChange([...valor, novo.id])
-      // Entra na lista na hora (sem esperar nova busca)
-      setGrupos((atual) => (atual.some((g) => g.id === novo.id) ? atual : [...atual, novo]))
       toast({ title: `Grupo "${novo.nome}" criado e vinculado ao contato.` })
       setBusca('')
     } catch (err) {
@@ -92,13 +108,39 @@ export function SeletorGruposContato({ disabled, valor, onChange }: SeletorGrupo
     }
   }
 
-  // Escolhidos SEMPRE visíveis: resolvidos do conjunto completo, não do
-  // resultado da busca (busca digitada não esconde badge).
+  // Escolhidos SEMPRE visíveis, resolvidos do resultado atual da busca; os
+  // grupos já vinculados ao contato continuam como badges mesmo com a busca
+  // digitada (nome genérico "Grupo" só enquanto o nome individual carrega).
   const mapaGrupos = new Map(grupos.map((g) => [g.id, g]))
-  const escolhidos = valor.map((id) => mapaGrupos.get(id) || { id, nome: 'Grupo' })
+  const escolhidos = valor.map(
+    (id) =>
+      mapaGrupos.get(id) || (nomesExtra[id] ? { id, nome: nomesExtra[id] } : { id, nome: 'Grupo' }),
+  )
 
-  const termo = normalizar(buscaDebounced)
-  const opcoesFiltradas = termo ? grupos.filter((g) => normalizar(g.nome).includes(termo)) : grupos
+  // Resolve o nome dos marcados que não estão na página carregada (getOne,
+  // apenas os que faltam — nunca a coleção inteira).
+  useEffect(() => {
+    const faltando = valor.filter((id) => !mapaGrupos.has(id) && nomesExtra[id] === undefined)
+    if (faltando.length === 0) return
+    let vigente = true
+    Promise.all(
+      faltando.map((id) =>
+        pb
+          .collection('listas')
+          .getOne<Lista>(id, { fields: 'id,nome' })
+          .then((g) => [id, g.nome] as const)
+          .catch(() => [id, 'Grupo'] as const),
+      ),
+    ).then((pares) => {
+      if (vigente) setNomesExtra((atual) => ({ ...atual, ...Object.fromEntries(pares) }))
+    })
+    return () => {
+      vigente = false
+    }
+    // mapaGrupos/nomesExtra derivados — valor é o gatilho real.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [valor])
+
   const nomeExatoJaExiste = grupos.some((g) => normalizar(g.nome) === normalizar(busca))
 
   return (
@@ -147,7 +189,7 @@ export function SeletorGruposContato({ disabled, valor, onChange }: SeletorGrupo
           disabled={disabled}
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar grupo ou criar novo…"
+          placeholder="Buscar grupo para vincular…"
           autoComplete="off"
           className="pl-9 text-xs h-9 border-[#E5E1D8]"
           aria-describedby={listaId}
@@ -155,11 +197,11 @@ export function SeletorGruposContato({ disabled, valor, onChange }: SeletorGrupo
         />
       </div>
 
-      {/* Opções: multi-seleção + criação ali mesmo */}
+      {/* Opções: só a página atual da busca no servidor (nunca todos de uma vez) */}
       <div
         id={listaId}
         role="listbox"
-        aria-label="Grupos de contatos disponíveis"
+        aria-label="Grupos de contatos correspondentes à busca"
         aria-multiselectable
         className="max-h-44 overflow-y-auto rounded-lg border border-[#E5E1D8] divide-y divide-[#E5E1D8]/60 bg-white"
       >
@@ -169,15 +211,16 @@ export function SeletorGruposContato({ disabled, valor, onChange }: SeletorGrupo
           </div>
         ) : erro ? (
           <div className="p-3 text-xs text-red-600">
-            Erro ao carregar os grupos. Feche e reabra o formulário para tentar de novo.
+            Erro ao buscar os grupos. Digite novamente para tentar de novo.
           </div>
-        ) : opcoesFiltradas.length === 0 ? (
+        ) : grupos.length === 0 ? (
           <p className="p-3 text-xs text-[#5B6470]">
-            Nenhum grupo encontrado
-            {busca ? ' para a busca' : ''}. Crie um novo abaixo.
+            {buscaDebounced
+              ? 'Nenhum grupo encontrado para a busca. Crie um novo abaixo.'
+              : 'Nenhum grupo ainda. Digite um nome para criar o primeiro.'}
           </p>
         ) : (
-          opcoesFiltradas.map((g) => {
+          grupos.map((g) => {
             const marcado = valor.includes(g.id)
             return (
               <button
