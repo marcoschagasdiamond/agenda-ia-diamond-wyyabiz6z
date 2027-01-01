@@ -14,6 +14,7 @@ import {
   Loader2,
   FolderKanban,
   UserRoundPlus,
+  AlertCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -42,6 +43,11 @@ export default function Contatos() {
   const [carregandoContatos, setCarregandoContatos] = useState(true)
   const [busca, setBusca] = useState('')
   const [buscaAplicada, setBuscaAplicada] = useState('')
+  // Erro real do último carregamento (com status HTTP) — a lista NUNCA fica
+  // vazia silenciosamente: os dados já renderizados são mantidos (padrão da
+  // Folha, 0.0.168) e o usuário pode tentar de novo.
+  const [erroContatos, setErroContatos] = useState<string | null>(null)
+  const [recarga, setRecarga] = useState(0)
 
   const [projetos, setProjetos] = useState<Projeto[]>([])
   const [negocios, setNegocios] = useState<Negocio[]>([])
@@ -94,12 +100,16 @@ export default function Contatos() {
         setContatos(res.itens)
         setTotalPaginas(Math.max(1, res.totalPaginas))
         setTotalContatos(res.total)
+        setErroContatos(null)
       })
-      .catch(() => {
+      .catch((err) => {
         if (!ativo) return
-        setContatos([])
-        setTotalPaginas(1)
-        setTotalContatos(0)
+        const status = (err as { status?: number } | null)?.status
+        const mensagem = (err as Error | null)?.message || 'erro desconhecido'
+        setErroContatos(
+          `Falha ao consultar os contatos${status ? ` (HTTP ${status})` : ''}: ${mensagem}`,
+        )
+        // Mantém contatos, total e paginação já renderizados — não zera nada.
       })
       .finally(() => {
         if (ativo) setCarregandoContatos(false)
@@ -107,7 +117,7 @@ export default function Contatos() {
     return () => {
       ativo = false
     }
-  }, [buscaAplicada, pagina, grupoSelecionadoId])
+  }, [buscaAplicada, pagina, grupoSelecionadoId, recarga])
 
   useEffect(() => {
     const carregar = async () => {
@@ -137,7 +147,8 @@ export default function Contatos() {
   }
 
   const recarregarContatos = () => {
-    setPagina((p) => (p === 1 ? 0 : 1))
+    setRecarga((r) => r + 1)
+    setPagina(1)
   }
 
   const selecionarGrupo = (id: string) => {
@@ -242,13 +253,39 @@ export default function Contatos() {
           />
         </div>
 
+        {/* Aviso de erro: mensagem real + Tentar novamente (nunca lista vazia silenciosa) */}
+        {erroContatos && !carregandoContatos && (
+          <div
+            role="alert"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-red-200 bg-red-50"
+          >
+            <div className="flex items-start gap-2 text-xs text-red-800">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold">Erro ao carregar os contatos</p>
+                <p className="mt-0.5 break-words">{erroContatos}</p>
+                {contatos.length > 0 && (
+                  <p className="mt-0.5 text-red-700/80">Os contatos já exibidos foram mantidos.</p>
+                )}
+              </div>
+            </div>
+            <Button
+              size="sm"
+              onClick={recarregarContatos}
+              className="bg-red-600 hover:bg-red-700 text-white text-xs h-8 shrink-0"
+            >
+              Tentar novamente
+            </Button>
+          </div>
+        )}
+
         {/* Grid de Contatos */}
         {carregandoContatos ? (
           <div className="flex items-center justify-center gap-2 py-16 text-sm text-[#5B6470]">
             <Loader2 className="w-4 h-4 animate-spin" />
             Carregando contatos…
           </div>
-        ) : contatos.length === 0 ? (
+        ) : contatos.length === 0 && !erroContatos ? (
           <div className="py-16 text-center text-sm text-[#5B6470]">
             {buscaAplicada ? (
               <>Nenhum contato encontrado para “{buscaAplicada}”.</>
@@ -374,7 +411,7 @@ export default function Contatos() {
           contato={contatoEditando}
           modo={modalModo}
           projetosDisponiveis={projetos}
-          onSalvo={() => setPagina(1)}
+          onSalvo={() => recarregarContatos()}
         />
 
         {/* Modal Importar Contatos (.vcf / .csv) */}
@@ -386,6 +423,7 @@ export default function Contatos() {
             setPagina(1)
             setBuscaAplicada('')
             setBusca('')
+            recarregarContatos()
           }}
         />
 
