@@ -104,6 +104,8 @@ import ModalGerminarSemente from '@/components/folha/ModalGerminarSemente'
 import type { DestinoMoverCategoria } from '@/components/fluxo/CardKanbanDiamond'
 import type { DestinoCardFluxo } from '@/components/chat/ModalCriarCardMensagem'
 import { listarContatosPaginado, type SugestaoContato } from '@/services/contatosSugestao'
+import { listarGruposContatos, buscarIdsContatosDoGrupo } from '@/services/gruposContatos'
+import type { Lista } from '@/types'
 import type { TeseSemente, LimitesConsumoConta, Card as CardTipo } from '@/types'
 import { BannerConsumoPlano } from '@/components/comercial/BannerConsumoPlano'
 import { ModalDesbloqueioPlano } from '@/components/comercial/ModalDesbloqueioPlano'
@@ -374,6 +376,10 @@ export default function Folha() {
   // Filtros extras do Cofre (por parceiro e por negócio)
   const [parceiroFiltro, setParceiroFiltro] = useState<string>('todos')
   const [negocioFiltro, setNegocioFiltro] = useState<string>('todos')
+  // Filtro por grupo de contatos: grupos (listas tipo 'contatos') + ids dos
+  // membros do grupo escolhido, buscados no servidor sob demanda.
+  const [gruposContatos, setGruposContatos] = useState<Lista[]>([])
+  const [idsContatosGrupo, setIdsContatosGrupo] = useState<Set<string>>(new Set())
 
   // Sugestões de contatos (campo Parceiro) — busca paginada no servidor
   const [sugestoesContato, setSugestoesContato] = useState<SugestaoContato[]>([])
@@ -826,6 +832,28 @@ export default function Folha() {
     }
   }
 
+  // Efeito: quando o grupo escolhido muda, carrega do servidor os ids dos seus
+  // contatos membros (filtro server-side pela back-relation, em páginas).
+  useEffect(() => {
+    const grupoId = filtrosFolha.grupoContatoId
+    if (!grupoId || grupoId === 'todos') {
+      setIdsContatosGrupo(new Set())
+      return
+    }
+    let cancelado = false
+    setIdsContatosGrupo(new Set())
+    buscarIdsContatosDoGrupo(grupoId)
+      .then((ids) => {
+        if (!cancelado) setIdsContatosGrupo(new Set(ids))
+      })
+      .catch(() => {
+        if (!cancelado) setIdsContatosGrupo(new Set())
+      })
+    return () => {
+      cancelado = true
+    }
+  }, [filtrosFolha.grupoContatoId])
+
   // Recarrega os fluxos do zero: com sessão válida, o banco manda (ex.: os 7 fluxos);
   // se falhar, mantém o que já está na tela e mostra o aviso — nunca esvazia.
   const recarregarFluxosComErro = async () => {
@@ -855,6 +883,10 @@ export default function Folha() {
     diamondApi
       .getLimitesConsumoConta(user?.id, user?.email)
       .then(setLimites)
+      .catch(() => {})
+    // Grupos de contatos para o filtro (volume pequeno, uma chamada paginada)
+    listarGruposContatos()
+      .then(setGruposContatos)
       .catch(() => {})
 
     // Polling leve a cada 30 segundos enquanto a página estiver aberta
@@ -2078,6 +2110,12 @@ export default function Folha() {
           if (item.contato !== filtrosFolha.contatoId) return false
         }
 
+        // 7b. Vínculo: Grupo de contatos — o contato do assunto precisa estar
+        // entre os membros do grupo escolhido (ids carregados do servidor).
+        if (filtrosFolha.grupoContatoId !== 'todos') {
+          if (!item.contato || !idsContatosGrupo.has(item.contato)) return false
+        }
+
         // 8. Vínculo: Timeline
         if (filtrosFolha.timeline !== 'todos') {
           if (item.timeline !== filtrosFolha.timeline) return false
@@ -2124,7 +2162,14 @@ export default function Folha() {
           return dB.localeCompare(dA)
         }
       })
-  }, [folhaItems, filtrosFolha, demandasCadastradas, parceiroFiltro, negocioFiltro])
+  }, [
+    folhaItems,
+    filtrosFolha,
+    demandasCadastradas,
+    parceiroFiltro,
+    negocioFiltro,
+    idsContatosGrupo,
+  ])
 
   // Cofre: opções distintas de parceiro e negócio presentes nas sementes (alimenta os selects)
   const parceirosDisponiveis = useMemo(() => {
@@ -3005,6 +3050,7 @@ export default function Folha() {
         onCriarTeseRapida={handleCriarTeseRapida}
         projetos={projetos}
         contatos={contatos}
+        gruposContatos={gruposContatos}
         fluxos={fluxos}
         categorias={categorias}
         marcosTimeline={marcosTimeline}
@@ -3330,7 +3376,8 @@ export default function Folha() {
               filtrosFolha.estadoFluxo !== 'todos' ||
               filtrosFolha.projetoId !== 'todos' ||
               filtrosFolha.fluxoId !== 'todos' ||
-              filtrosFolha.contatoId !== 'todos') && (
+              filtrosFolha.contatoId !== 'todos' ||
+              filtrosFolha.grupoContatoId !== 'todos') && (
               <Button
                 type="button"
                 variant="outline"

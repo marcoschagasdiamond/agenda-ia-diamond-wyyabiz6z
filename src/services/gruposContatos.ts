@@ -121,6 +121,27 @@ export async function buscarContatosPaginado(
 }
 
 /**
+ * Ids de TODOS os contatos membros de um grupo, para filtragem client-side.
+ * Percorre a coleção 'contatos' com o filtro pela relação inversa
+ * `listas_via_itens_contatos.id = <grupoId>`, em páginas de 500 — o grupo pode
+ * ter poucas centenas de membros, nunca a base inteira de contatos.
+ */
+export async function buscarIdsContatosDoGrupo(grupoId: string): Promise<string[]> {
+  const ids: string[] = []
+  let page = 1
+  for (;;) {
+    const res = await pb.collection('contatos').getList<ContatoResumo>(page, 500, {
+      filter: `listas_via_itens_contatos.id = "${grupoId}"`,
+      fields: 'id',
+    })
+    for (const item of res.items) ids.push(item.id)
+    if (page >= res.totalPages) break
+    page += 1
+  }
+  return ids
+}
+
+/**
  * Página de contatos de UM grupo, no servidor: filtro pela relação inversa
  * `listas_via_itens_contatos.id = <grupoId>`, combinado com o termo de busca.
  * Nunca carrega o grupo inteiro de uma vez.

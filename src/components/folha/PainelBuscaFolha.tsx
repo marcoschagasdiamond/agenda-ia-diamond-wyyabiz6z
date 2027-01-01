@@ -49,6 +49,7 @@ export interface FolhaFiltrosState {
   fluxoId: string
   projetoId: string
   contatoId: string
+  grupoContatoId: string
   timeline: string
   estadoDemanda: EstadoDemandaFiltro
   estadoFluxo: EstadoFluxoFiltro
@@ -65,6 +66,7 @@ export const FILTROS_PADRAO: FolhaFiltrosState = {
   fluxoId: 'todos',
   projetoId: 'todos',
   contatoId: 'todos',
+  grupoContatoId: 'todos',
   timeline: 'todos',
   estadoDemanda: 'todos',
   estadoFluxo: 'todos',
@@ -87,6 +89,8 @@ interface PainelBuscaFolhaProps {
   onCriarTeseRapida?: (nome: string, descricao?: string) => Promise<void>
   projetos: Projeto[]
   contatos: Contato[]
+  /** Grupos de contatos (coleção 'listas', tipo 'contatos') para o filtro. */
+  gruposContatos?: Array<{ id: string; nome: string }>
   fluxos: FluxoKanban[]
   categorias: CategoriaFluxo[]
   marcosTimeline: Array<{ nome: string }>
@@ -116,6 +120,7 @@ export const PainelBuscaFolha: React.FC<PainelBuscaFolhaProps> = ({
   onCriarTeseRapida,
   projetos,
   contatos,
+  gruposContatos = [],
   fluxos,
   categorias,
   marcosTimeline,
@@ -149,6 +154,7 @@ export const PainelBuscaFolha: React.FC<PainelBuscaFolhaProps> = ({
     filtros.fluxoId !== 'todos',
     filtros.projetoId !== 'todos',
     filtros.contatoId !== 'todos',
+    filtros.grupoContatoId !== 'todos',
     filtros.timeline !== 'todos',
     filtros.estadoDemanda !== 'todos',
     filtros.estadoFluxo !== 'todos',
@@ -407,6 +413,29 @@ export const PainelBuscaFolha: React.FC<PainelBuscaFolhaProps> = ({
                 rotuloSemVinculo="Todos os contatos"
                 placeholder="Todos os contatos"
               />
+            </div>
+
+            {/* Vínculo: Grupo de Contatos */}
+            <div>
+              <label className="text-[11px] font-semibold text-[#5B6470] block mb-1">
+                Vínculo: Grupo de Contatos
+              </label>
+              <Select
+                value={filtros.grupoContatoId}
+                onValueChange={(v) => atualizar('grupoContatoId', v)}
+              >
+                <SelectTrigger className="text-xs h-8 bg-white border-[#E5E1D8]">
+                  <SelectValue placeholder="Todos os grupos" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todos os grupos</SelectItem>
+                  {gruposContatos.map((g) => (
+                    <SelectItem key={g.id} value={g.id}>
+                      {g.nome}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Vínculo: Timeline */}
