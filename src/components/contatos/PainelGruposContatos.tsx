@@ -45,21 +45,24 @@ interface PainelGruposContatosProps {
   onGruposMudaram: () => void
 }
 
-/** Cabeçalho do painel: título, contagem e botão de criar grupo. */
+/** Cabeçalho do painel: título, contagem e botão '+ Grupo' bem visível. */
 function CabecalhoPainel({ total, onCriar }: { total: number; onCriar: () => void }) {
   return (
-    <div className="flex items-center justify-between gap-2 px-3 py-3 border-b border-[#E5E1D8]">
-      <div className="min-w-0">
-        <h2 className="text-xs font-bold uppercase tracking-wide text-[#1A1D21]">Grupos</h2>
-        <p className="text-[10px] text-[#5B6470]">{total} grupos de contatos</p>
+    <div className="px-3 py-3 border-b border-[#E5E1D8] space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-xs font-bold uppercase tracking-wide text-[#1A1D21]">Grupos</h2>
+          <p className="text-[10px] text-[#5B6470]">{total} grupos de contatos</p>
+        </div>
       </div>
+      {/* '+ Grupo': destaque cheio, um clique para criar (pedido do usuário) */}
       <Button
-        size="sm"
         onClick={onCriar}
-        className="h-7 px-2 text-[11px] bg-[#0F766E] hover:bg-[#0D5C56] text-white gap-1"
+        aria-label="Criar novo grupo de contatos"
+        className="w-full h-9 text-xs font-semibold bg-[#0F766E] hover:bg-[#0D5C56] text-white shadow-sm gap-1.5"
       >
-        <Plus className="w-3 h-3" />
-        Criar
+        <Plus className="w-4 h-4" />
+        Grupo
       </Button>
     </div>
   )
@@ -220,7 +223,7 @@ export function PainelGruposContatos({
 
         {grupos.length === 0 && (
           <p className="px-3 py-4 text-[11px] text-[#5B6470]">
-            Nenhum grupo ainda. Crie o primeiro com o botão “Criar”.
+            Nenhum grupo ainda. Crie o primeiro com o botão “+ Grupo”.
           </p>
         )}
 

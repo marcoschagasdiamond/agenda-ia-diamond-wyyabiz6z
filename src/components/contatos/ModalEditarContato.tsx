@@ -20,6 +20,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
+import { SeletorGruposContato } from '@/components/contatos/SeletorGruposContato'
+import { gruposDoContato, salvarGruposDoContato } from '@/services/gruposContatos'
 
 export interface ModalEditarContatoProps {
   open: boolean
@@ -52,6 +54,10 @@ export function ModalEditarContato({
   const [projetos, setProjetos] = useState<Projeto[]>(projetosDisponiveis || [])
   const [salvando, setSalvando] = useState(false)
 
+  // Grupos de contatos: marcados no formulário, gravados ao salvar
+  const [gruposIds, setGruposIds] = useState<string[]>([])
+  const [gruposIniciais, setGruposIniciais] = useState<string[]>([])
+
   // Sincronizar dados quando o modal abre ou o contato muda
   useEffect(() => {
     if (open) {
@@ -79,6 +85,21 @@ export function ModalEditarContato({
         setTagsStr('')
         setContexto('')
         setProjetoId('none')
+      }
+
+      // Grupos do contato (edição: os atuais vêm marcados; criação: nenhum)
+      setGruposIds([])
+      setGruposIniciais([])
+      if (contato?.id) {
+        gruposDoContato(contato.id)
+          .then((atuais) => {
+            setGruposIniciais(atuais)
+            setGruposIds(atuais)
+          })
+          .catch(() => {
+            setGruposIniciais([])
+            setGruposIds([])
+          })
       }
 
       // Se não foram passados projetos e houver necessidade de selecionar
@@ -127,6 +148,10 @@ export function ModalEditarContato({
         res = await diamondApi.updateContato(contato.id, payload)
         toast({ title: 'Contato atualizado com sucesso!' })
       }
+
+      // Vínculos de grupos: grava a diferença entre o marcado no formulário e
+      // o estado inicial do contato (read-modify-write de itens_contatos).
+      await salvarGruposDoContato(gruposIds, gruposIniciais, res.id)
 
       onOpenChange(false)
       onSalvo?.(res)
@@ -272,6 +297,13 @@ export function ModalEditarContato({
               className="text-xs border-[#E5E1D8]"
             />
           </div>
+
+          {/* Grupos de contatos: buscar/marcar existentes ou criar ali mesmo */}
+          <SeletorGruposContato
+            disabled={modo === 'ver'}
+            valor={gruposIds}
+            onChange={setGruposIds}
+          />
 
           <div className="space-y-1">
             <label className="text-xs font-semibold text-[#5B6470] block">

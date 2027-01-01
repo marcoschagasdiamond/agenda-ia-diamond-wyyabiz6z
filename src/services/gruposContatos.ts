@@ -82,8 +82,60 @@ export async function removerContatoDoGrupo(grupoId: string, contatoId: string):
   })
 }
 
-function escaparFiltro(texto: string) {
-  return texto.replace(/"/g, '\\"')
+/** Grupos de contatos cujo nome casa com o termo (busca do seletor do modal). */
+export async function buscarGruposContatosPorNome(termo: string, perPage = 50): Promise<Lista[]> {
+  const t = termo.trim()
+  const filtro = t
+    ? `tipo = "${TIPO_CONTATOS}" && nome ~ "${escaparFiltro(t)}"`
+    : filtroTipoContatos()
+  const res = await pb.collection('listas').getList<Lista>(1, perPage, {
+    filter: filtro,
+    sort: 'nome',
+    fields: 'id,nome,itens_contatos',
+  })
+  return res.items
+}
+
+/**
+ * Ids dos grupos de contatos em que o contato já é membro, via relação
+ * inversa `listas_via_itens_contatos.id` (mesma usada no filtro server-side
+ * da listagem — NUNCA 'itens_contatos_via_listas', que devolve HTTP 400).
+ */
+export async function gruposDoContato(contatoId: string): Promise<string[]> {
+  const ids: string[] = []
+  let page = 1
+  for (;;) {
+    const res = await pb.collection('listas').getList<Lista>(page, 200, {
+      filter: `listas_via_itens_contatos.id = "${contatoId}"`,
+      fields: 'id',
+    })
+    for (const item of res.items) ids.push(item.id)
+    if (page >= res.totalPages) break
+    page += 1
+  }
+  return ids
+}
+
+/**
+ * Grava os grupos do contato: para CADA grupo tocado faz read-modify-write
+ * atômico do array itens_contatos (getOne → junta/tira → PATCH), mesmo
+ * padrão de adicionarContatosAoGrupo/removerContatoDoGrupo — nunca sobrescreve
+ * o array inteiro do grupo com o estado do formulário.
+ */
+export async function salvarGruposDoContato(
+  gruposIds: string[],
+  atuaisIds: string[],
+  contatoId: string,
+): Promise<void> {
+  const novos = gruposIds.filter((id) => !atuaisIds.includes(id))
+  const removidos = atuaisIds.filter((id) => !gruposIds.includes(id))
+  for (const grupoId of novos) await adicionarContatosAoGrupo(grupoId, [contatoId])
+  for (const grupoId of removidos) await removerContatoDoGrupo(grupoId, contatoId)
+}
+
+/** Escapa o termo para uso dentro de filtro do PocketBase. */
+export function escaparFiltro(texto: string) {
+  return texto.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
 }
 
 export type ContatoResumo = Omit<Contato, 'expand'> & { expand?: Contato['expand'] }
