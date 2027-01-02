@@ -15,8 +15,8 @@
  *   POST /backend/v1/memoria/embed-backfill    — forçar 1 rodada (superusuário)
  */
 
-cronAdd('embMemoriaBackfill', '*/2 * * * *', function () {
-  var LOTE = 50
+cronAdd('embMemoriaBackfill', '*/10 * * * *', function () {
+  var LOTE = 20
   var MODELO = 'text-embedding-3-small'
   var MAX_CHARS = 6000
 
