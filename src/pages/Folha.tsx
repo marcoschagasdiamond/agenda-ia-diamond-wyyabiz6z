@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react'
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { diamondApi } from '@/services/diamondApi'
 import { useRealtime } from '@/hooks/use-realtime'
@@ -130,6 +130,8 @@ import {
   FormularioEdicaoAssunto,
   type ValoresEdicaoAssunto,
 } from '@/components/folha/FormularioEdicaoAssunto'
+import { AlcaArraste } from '@/components/folha/AlcaArraste'
+import { useDragReordenar } from '@/components/folha/useDragReordenar'
 
 export interface ItemRascunhoAssunto {
   idTemp: string
@@ -274,6 +276,8 @@ export default function Folha() {
   // Erro de carregamento dos fluxos (rede/sessão) — null = sem erro
   const [erroCarregamentoFluxos, setErroCarregamentoFluxos] = useState<string | null>(null)
   const [recarregandoFluxos, setRecarregandoFluxos] = useState(false)
+  // True enquanto a nova ordem (arraste ou Subir/Descer) está sendo gravada
+  const [gravandoOrdem, setGravandoOrdem] = useState(false)
   const [marcosTimeline, setMarcosTimeline] = useState<MarcoTimeline[]>([])
 
   // Estado para saber qual assunto acionou o modal de criação rápida (por idTemp para manter estabilidade)
@@ -1791,28 +1795,50 @@ export default function Folha() {
     }
   }
 
-  // Reordenação de assuntos já persistidos
+  // Reordenação de assuntos já persistidos (menu 3 pontinhos e arrastar-e-soltar).
+  // Grava a ordem RESULTANTE da lista exibida: cada item recebe ordem = posição
+  // na tela (1..n), a mesma persistência do mecanismo anterior (updateFolhaDia
+  // com campo 'ordem' da coleção folha_dia), só que em sequência completa —
+  // assim a ordem sobrevive ao F5 e a arrastos de várias posições.
+  const gravarOrdemExibida = useCallback(
+    async (listaExibida: FolhaDia[]) => {
+      const pendentes = folhaItems.filter((i) => i.status === 'pendente')
+      // Grava APENAS os itens pendentes (os processados não participam da lista
+      // reordenável e não devem ter a ordem reescrita)
+      const idsPendentes = new Set(pendentes.map((p) => p.id))
+      const alvos = listaExibida.filter((i) => idsPendentes.has(i.id))
+      if (alvos.length < 2) return
+
+      const atualizacoes = alvos
+        .map((item, idx) => ({ item, novaOrdem: idx + 1 }))
+        .filter(({ item, novaOrdem }) => (item.ordem || 0) !== novaOrdem)
+        .map(({ item, novaOrdem }) =>
+          diamondApi.updateFolhaDia(item.id, { ordem: novaOrdem }).catch(() => null),
+        )
+      if (atualizacoes.length === 0) return
+
+      setGravandoOrdem(true)
+      try {
+        await Promise.all(atualizacoes)
+        await carregarDados()
+      } catch (err) {
+        toast({ title: 'Erro ao reordenar', variant: 'destructive' })
+      } finally {
+        setGravandoOrdem(false)
+      }
+    },
+    [folhaItems],
+  )
+
+  // Subir/descer pelo menu de 3 pontinhos: mesma gravação de ordem do arraste
   const handleReordenarPersistido = async (idx: number, direcao: 'cima' | 'baixo') => {
-    const pendentes = folhaItems.filter((i) => i.status === 'pendente')
     const destino = direcao === 'cima' ? idx - 1 : idx + 1
-    if (destino < 0 || destino >= pendentes.length) return
-
-    const itemA = pendentes[idx]
-    const itemB = pendentes[destino]
-
-    const ordemA = itemA.ordem || idx + 1
-    const ordemB = itemB.ordem || destino + 1
-
-    try {
-      // Troca ordem
-      await Promise.all([
-        diamondApi.updateFolhaDia(itemA.id, { ordem: ordemB }),
-        diamondApi.updateFolhaDia(itemB.id, { ordem: ordemA }),
-      ])
-      await carregarDados()
-    } catch (err) {
-      toast({ title: 'Erro ao reordenar', variant: 'destructive' })
-    }
+    if (destino < 0 || destino >= itensFiltrados.length) return
+    if (idx === destino) return
+    const nova = [...itensFiltrados]
+    const [item] = nova.splice(idx, 1)
+    nova.splice(destino, 0, item)
+    await gravarOrdemExibida(nova)
   }
 
   // Modal para Criar Demanda a partir de um assunto (rascunho ou já persistido)
@@ -2233,16 +2259,20 @@ export default function Folha() {
         const bFix = b.fixado ? 1 : 0
         if (aFix !== bFix) return bFix - aFix
 
-        // Ordenação secundária
-        if (filtrosFolha.ordenacao === 'antigos') {
-          const dA = a.data_hora || a.data || a.created || ''
-          const dB = b.data_hora || b.data || b.created || ''
-          return dA.localeCompare(dB)
-        } else {
-          const dA = a.data_hora || a.data || a.created || ''
-          const dB = b.data_hora || b.data || b.created || ''
-          return dB.localeCompare(dA)
+        // Ordem manual: campo 'ordem' gravado (persistida pelo arraste e pelos
+        // botões Subir/Descer ordem) — itens sem ordem vão para o fim, por data
+        const aOrd = typeof a.ordem === 'number' && a.ordem > 0 ? a.ordem : null
+        const bOrd = typeof b.ordem === 'number' && b.ordem > 0 ? b.ordem : null
+        if (filtrosFolha.ordenacao === 'manual' || aOrd !== null || bOrd !== null) {
+          if (aOrd !== null && bOrd !== null && aOrd !== bOrd) return aOrd - bOrd
+          if (aOrd !== null) return -1
+          if (bOrd !== null) return 1
         }
+
+        // Ordenação secundária (recentes/antigos) para itens sem ordem gravada
+        const dA = a.data_hora || a.data || a.created || ''
+        const dB = b.data_hora || b.data || b.created || ''
+        return filtrosFolha.ordenacao === 'antigos' ? dA.localeCompare(dB) : dB.localeCompare(dA)
       })
   }, [
     folhaItems,
@@ -3203,16 +3233,31 @@ export default function Folha() {
                   <div
                     key={item.id}
                     id={`assunto-${item.id}`}
+                    ref={arrasteAssuntos.registrarElemento(item.id)}
                     className={`p-4 rounded-xl border transition-all shadow-2xs flex flex-col justify-between space-y-3 overflow-hidden ${
                       isDestaque
                         ? 'bg-emerald-50/70 border-emerald-500 ring-2 ring-emerald-500/50 shadow-md'
                         : 'bg-white border-[#E5E1D8] hover:border-emerald-500/40'
+                    } ${
+                      arrastandoId === item.id
+                        ? 'opacity-40 ring-2 ring-[#0F766E] ring-dashed scale-[0.98] shadow-lg'
+                        : ''
+                    } ${
+                      alvoId === item.id && posicaoAlvo === 'antes'
+                        ? 'ring-2 ring-[#0F766E] border-t-4 border-t-[#0F766E]'
+                        : alvoId === item.id && posicaoAlvo === 'depois'
+                          ? 'ring-2 ring-[#0F766E] border-b-4 border-b-[#0F766E]'
+                          : ''
                     }`}
                   >
                     <div>
                       {/* Header do card com numeração, tese seletora e reativar */}
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-2 pb-2 border-b border-[#E5E1D8]/60">
                         <div className="flex items-center gap-2 min-w-0">
+                          <AlcaArraste
+                            onPointerDown={(e) => arrasteAssuntos.handleInicioArraste(item.id, e)}
+                            arrastando={arrastandoId === item.id}
+                          />
                           <span className="flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
                             {numeroDisplay}
                           </span>
@@ -3495,7 +3540,8 @@ export default function Folha() {
                   )}
                   <div
                     id={`assunto-${item.id}`}
-                    className={`p-4 rounded-xl border transition-all shadow-2xs flex flex-col justify-between space-y-3 ${
+                    ref={arrasteAssuntos.registrarElemento(item.id)}
+                    className={`p-4 rounded-xl border transition-all shadow-2xs flex flex-col justify-between space-y-3 overflow-hidden ${
                       isDestaque
                         ? 'bg-emerald-50/60 border-emerald-500 ring-2 ring-emerald-500/50 shadow-md'
                         : isFixado
@@ -3503,12 +3549,26 @@ export default function Folha() {
                           : isArquivado
                             ? 'bg-[#FAFAF9] border-[#E5E1D8] opacity-75'
                             : 'bg-white border-[#E5E1D8] hover:border-[#0F766E]/40'
+                    } ${
+                      arrastandoId === item.id
+                        ? 'opacity-40 ring-2 ring-[#0F766E] ring-dashed scale-[0.98] shadow-lg'
+                        : ''
+                    } ${
+                      alvoId === item.id && posicaoAlvo === 'antes'
+                        ? 'ring-2 ring-[#0F766E] border-t-4 border-t-[#0F766E]'
+                        : alvoId === item.id && posicaoAlvo === 'depois'
+                          ? 'ring-2 ring-[#0F766E] border-b-4 border-b-[#0F766E]'
+                          : ''
                     }`}
                   >
                     <div>
                       {/* Header do card com numeração, fixação, arquivamento e controles */}
                       <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-[#E5E1D8]/60">
                         <div className="flex items-center gap-2">
+                          <AlcaArraste
+                            onPointerDown={(e) => arrasteAssuntos.handleInicioArraste(item.id, e)}
+                            arrastando={arrastandoId === item.id}
+                          />
                           <span
                             className={`flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold ${
                               isFixado
@@ -3671,7 +3731,7 @@ export default function Folha() {
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
-                                disabled={idx === 0}
+                                disabled={idx === 0 || gravandoOrdem}
                                 onClick={() => handleReordenarPersistido(idx, 'cima')}
                                 className="cursor-pointer gap-2"
                               >
@@ -3679,7 +3739,7 @@ export default function Folha() {
                                 <span>Subir ordem</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                disabled={idx === itensFiltrados.length - 1}
+                                disabled={idx === itensFiltrados.length - 1 || gravandoOrdem}
                                 onClick={() => handleReordenarPersistido(idx, 'baixo')}
                                 className="cursor-pointer gap-2"
                               >

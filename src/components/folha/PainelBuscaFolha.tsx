@@ -40,7 +40,7 @@ export type TipoFiltro = 'todos' | 'comum' | 'reuniao' | 'whatsapp'
 export type EstadoDemandaFiltro = 'todos' | 'com_demanda' | 'sem_demanda'
 export type EstadoFluxoFiltro = 'todos' | 'com_fluxo' | 'sem_fluxo'
 export type EstadoArquivoFiltro = 'ativos' | 'arquivados' | 'sementes' | 'todos'
-export type OrdenacaoFiltro = 'recentes' | 'antigos'
+export type OrdenacaoFiltro = 'manual' | 'recentes' | 'antigos'
 
 export interface FolhaFiltrosState {
   busca: string
@@ -74,7 +74,7 @@ export const FILTROS_PADRAO: FolhaFiltrosState = {
   estadoDemanda: 'todos',
   estadoFluxo: 'todos',
   estadoArquivo: 'ativos',
-  ordenacao: 'recentes',
+  ordenacao: 'manual',
 }
 
 interface PainelBuscaFolhaProps {
@@ -183,7 +183,7 @@ export const PainelBuscaFolha: React.FC<PainelBuscaFolhaProps> = ({
     filtros.estadoDemanda !== 'todos',
     filtros.estadoFluxo !== 'todos',
     filtros.estadoArquivo !== 'ativos',
-    filtros.ordenacao !== 'recentes',
+    filtros.ordenacao !== 'manual',
     parceiroFiltro !== 'todos',
     negocioFiltro !== 'todos',
   ].filter(Boolean).length
@@ -658,6 +658,7 @@ export const PainelBuscaFolha: React.FC<PainelBuscaFolhaProps> = ({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="manual">Ordem manual (arraste)</SelectItem>
                   <SelectItem value="recentes">Mais recentes</SelectItem>
                   <SelectItem value="antigos">Mais antigos</SelectItem>
                 </SelectContent>
