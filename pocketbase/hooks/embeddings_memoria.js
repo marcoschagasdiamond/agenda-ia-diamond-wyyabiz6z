@@ -15,8 +15,8 @@
  *   POST /backend/v1/memoria/embed-backfill    — forçar 1 rodada (superusuário)
  */
 
-cronAdd('embMemoriaBackfill', '*/10 * * * *', function () {
-  var LOTE = 20
+cronAdd('embMemoriaBackfill', '*/2 * * * *', function () {
+  var LOTE = 50
   var MODELO = 'text-embedding-3-small'
   var MAX_CHARS = 6000
 
@@ -142,19 +142,24 @@ cronAdd('embMemoriaBackfill', '*/10 * * * *', function () {
     return
   }
   var vetores = null
+  var erroOpenAI = ''
+  try {
+    if (resultado && resultado.successful === false) erroOpenAI = String(resultado.error || '')
+  } catch (err10) {}
   try {
     var dados = resultado && resultado.data ? resultado.data : resultado
     var arr = dados && dados.data ? dados.data : null
     if (arr && arr.length > 0 && arr[0] && arr[0].embedding) vetores = arr
-  } catch (err10) {
+  } catch (err11) {
     vetores = null
   }
   if (!vetores) {
-    // sem embeddings: provável chave do OpenAI do dono inválida/expirada ou
-    // conector indisponível — NÃO marca os slots como falha (dims = -1); eles
-    // voltam a ser tentados quando a conta voltar a funcionar.
-    console.warn(
-      'embMemoriaBackfill: OpenAI não devolveu embeddings — fila fica para a próxima rodada',
+    // sem embeddings: NÃO marca os slots como falha (dims = -1); eles voltam a
+    // ser tentados quando a conta voltar a funcionar. Erro real vai ao log.
+    console.error(
+      'embMemoriaBackfill: OpenAI não devolveu embeddings (' +
+        (erroOpenAI || 'sem erro relatado') +
+        ') — fila fica para a próxima rodada',
     )
     return
   }
@@ -177,8 +182,8 @@ cronAdd('embMemoriaBackfill', '*/10 * * * *', function () {
     try {
       $app.save(entradas[k].slot)
       okCount++
-    } catch (err11) {
-      console.error('embMemoriaBackfill: falha ao salvar vetor: ' + err11)
+    } catch (err12) {
+      console.error('embMemoriaBackfill: falha ao salvar vetor: ' + err12)
     }
   }
   console.log('embMemoriaBackfill: ' + okCount + ' de ' + entradas.length + ' embutidos')
