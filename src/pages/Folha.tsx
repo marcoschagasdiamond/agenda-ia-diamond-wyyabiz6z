@@ -2327,6 +2327,25 @@ export default function Folha() {
     })
   }, [itensFiltrados])
 
+  // Arrastar e soltar dos cards de assunto: solta na posição do card alvo
+  const handleSoltarArraste = useCallback(
+    (deIdx: number, paraIdx: number) => {
+      if (deIdx === paraIdx) return
+      const nova = [...itensFiltrados]
+      const [item] = nova.splice(deIdx, 1)
+      nova.splice(paraIdx, 0, item)
+      gravarOrdemExibida(nova)
+    },
+    [itensFiltrados, gravarOrdemExibida],
+  )
+
+  const arrasteAssuntos = useDragReordenar({
+    ids: itensFiltrados.map((i) => i.id),
+    aoSoltar: handleSoltarArraste,
+    desabilitado: gravandoOrdem,
+  })
+  const { arrastandoId, alvoId, posicaoAlvo } = arrasteAssuntos.estado
+
   const totalSementes = useMemo(
     () => folhaItems.filter((i) => Boolean(i.estado_semente)).length,
     [folhaItems],
